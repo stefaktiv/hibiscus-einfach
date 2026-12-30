@@ -1,6 +1,7 @@
-# Hibiscus Haushalt 0.2.0
+# Hibiscus Haushalt 0.3.0
 
-Plugin für Jameica/Hibiscus. Erster Teil: Zählerstände für Strom, Einspeisung, Wasser, Gas und andere Zähler.
+Plugin für Jameica/Hibiscus mit drei Teilen: regelmäßige Zahlungen, Budgets und Zählerstände (Strom, Einspeisung,
+Wasser, Gas und andere).
 Lizenz: GPL-2.0-or-later, Copyright (c) 2026 stefaktiv.
 
 ## Installieren
@@ -11,11 +12,41 @@ Lizenz: GPL-2.0-or-later, Copyright (c) 2026 stefaktiv.
 
 Eine ältere Version des Plugins ersetzt du genauso. Deine Daten bleiben erhalten.
 
-Beim ersten Start legt das Plugin drei eigene Tabellen in der Hibiscus-Datenbank an: `haushalt_zaehler`,
-`haushalt_stand` und `haushalt_tarif`. Der Datenbank-Benutzer braucht dafür die Rechte CREATE und REFERENCES.
+Beim ersten Start legt das Plugin eigene Tabellen in der Hibiscus-Datenbank an. Ihre Namen beginnen mit `haushalt_`. Der
+Datenbank-Benutzer braucht dafür die Rechte CREATE und REFERENCES, auch beim Wechsel von einer älteren Version.
 Die Tabellen von Hibiscus werden nur gelesen und nie verändert.
 
-## Benutzen
+## Regelmäßige Zahlungen
+
+1. „Haushalt > Regelmäßige Zahlungen > Vorschläge ansehen“ zeigt, was das Plugin in den Umsätzen der letzten drei Jahre
+   gefunden hat. Haken setzen und übernehmen oder ausblenden.
+2. Fehlt etwas, in der Umsatzliste von Hibiscus mit der rechten Maustaste „Regelmäßige Zahlung > Neu anlegen“ wählen.
+
+Neue Umsätze ordnet das Plugin selbst zu. Es zählt der Zahlungspartner: erst Gläubiger-ID und Mandat, dann die IBAN, dann
+der Name. Der Name darf anders geschrieben oder abgeschnitten sein. Weichen Betrag oder Termin ab, bleibt die Zuordnung
+bestehen und der Status weist darauf hin:
+
+- **Betrag geändert:** Die letzte Zahlung weicht um mehr als 15 % ab. Mit einem Klick gilt künftig der neue Betrag.
+- **überfällig:** Sieben Tage nach dem Termin fehlt die Zahlung noch.
+- **bleibt aus:** Mehrere Termine in Folge fehlen. Die Zahlung zählt nicht mehr in den Summen.
+- **Konto nicht aktuell:** Die Umsätze des Kontos wurden seit dem Termin nicht abgerufen.
+
+Beide Grenzen lassen sich je Zahlung unter „Erkennung“ ändern. Eine falsche Zuordnung löst du bei der Zahlung mit „Gehört
+nicht dazu“. In der Umsatzliste kannst du Umsätze auch von Hand zuordnen.
+
+- Ist der Zahlungspartner nur am Namen erkannt, muss der Betrag oder der Termin passen.
+- Bei Zahlungsdiensten wie PayPal sucht das Plugin den Händler im Verwendungszweck.
+- „Nur zuordnen, wenn der Betrag passt“ hilft, wenn du beim selben Händler auch unregelmäßig einkaufst.
+- Umbuchungen zwischen eigenen Konten schlägt das Plugin nicht vor. Vorgemerkte Umsätze zählen erst nach der Buchung.
+- Rückbuchungen erkennt das Plugin nicht. Eine zurückgegebene Lastschrift gilt weiter als bezahlt.
+
+## Budgets
+
+Unter „Haushalt > Budgets“ legst du je Hibiscus-Kategorie einen Betrag im Monat oder im Kalenderjahr fest. Unterkategorien
+zählen mit, Erstattungen mindern die Ausgaben. „Noch erwartet“ enthält die regelmäßigen Zahlungen, die im laufenden Zeitraum
+noch fehlen. Ein Budget gilt immer in der aktuellen Höhe, auch wenn du einen früheren Monat ansiehst.
+
+## Zählerstände
 
 1. **Zähler anlegen:** „Zähler und Verbrauch > Neuer Zähler“.
 2. **Stände eintragen:** „Zählerstände erfassen“ zeigt alle Zähler auf einer Seite.
@@ -50,7 +81,7 @@ Anfangsstand des neuen mit dem Häkchen „Neuer Zähler“.
 Für Photovoltaik gibt es die Art „Strom-Einspeisung“. Statt Kosten zeigt das Plugin dort die Vergütung. Ein Grundpreis,
 zum Beispiel für die Zählermiete, wird davon abgezogen.
 
-## So wird gerechnet
+## So wird der Verbrauch gerechnet
 
 - Ein Stand gilt für den Beginn des Tages. Am letzten Tag eines Monats gilt er für das Monatsende, damit eine Ablesung am
   31.12. das Jahr abschließt. Gibt es auch einen Stand vom Monatsersten, bleiben beide an ihrem Tag.
@@ -65,7 +96,7 @@ zum Beispiel für die Zählermiete, wird davon abgezogen.
 ## Grenzen
 
 - Zähler mit zwei Tarifen (HT/NT) sind nicht vorgesehen. Lege dafür zwei Zähler an.
-- Der XML-Export von Hibiscus enthält die Zählerdaten nicht. Dafür gibt es „Alle Stände als CSV speichern“.
+- Der XML-Export von Hibiscus enthält die Daten dieses Plugins nicht. Für die Zählerstände gibt es „Alle Stände als CSV speichern“.
 
 ## Selbst bauen
 

@@ -16,6 +16,7 @@ rm -rf bin dist && mkdir -p bin/test dist/hibiscus.haushalt
 javac --release 17 -nowarn -Xlint:none -encoding UTF-8 -d bin/klassen -cp "$CP" $(find src -name '*.java')
 javac --release 17 -nowarn -encoding UTF-8 -d bin/test -cp "bin/klassen:$CP" test/*.java
 java -cp "bin/test:bin/klassen:$CP" RechnungTest
+java -cp "bin/test:bin/klassen:$CP" PostenTest
 cp LICENSE bin/klassen/
 jar cf dist/hibiscus.haushalt/hibiscus.haushalt.jar -C bin/klassen .
 cp plugin.xml LICENSE README.md dist/hibiscus.haushalt/

@@ -9,8 +9,17 @@ import java.time.format.DateTimeFormatter;
 import java.util.Date;
 import java.util.Locale;
 
+import org.eclipse.swt.SWT;
+import org.eclipse.swt.layout.GridData;
+import org.eclipse.swt.layout.GridLayout;
+import org.eclipse.swt.widgets.Composite;
+import org.eclipse.swt.widgets.TableItem;
+
+import de.willuhn.jameica.gui.formatter.Formatter;
 import de.willuhn.jameica.gui.input.Input;
 import de.willuhn.jameica.gui.parts.TablePart;
+import de.willuhn.jameica.gui.util.Color;
+import de.willuhn.jameica.gui.util.TabGroup;
 import de.willuhn.jameica.messaging.StatusBarMessage;
 import de.willuhn.jameica.system.Application;
 import de.willuhn.jameica.system.OperationCanceledException;
@@ -21,6 +30,9 @@ import de.willuhn.util.ApplicationException;
 final class Hilfe
 {
   static final DateTimeFormatter DATUM = DateTimeFormatter.ofPattern("dd.MM.uuuu");
+
+  /** Betraege mit Vorzeichen, bleibt in Tabellen nach Zahl sortierbar. */
+  static final Formatter EURO = o -> o instanceof Number ? euro(((Number) o).doubleValue()) : "";
 
   private Hilfe()
   {
@@ -110,6 +122,27 @@ final class Hilfe
     {
       Logger.debug("Haushalt: Sortieren laesst sich in dieser Version nicht abschalten");
     }
+  }
+
+  /** Flaeche ueber die volle Breite. Hoehe 0 = restlicher Platz. */
+  static Composite bereich(TabGroup t, int hoehe)
+  {
+    Composite c = new Composite(t.getComposite(), SWT.NONE);
+    GridLayout l = new GridLayout(1, false);
+    l.marginWidth = 0;
+    l.marginHeight = 0;
+    c.setLayout(l);
+    GridData d = new GridData(hoehe > 0 ? GridData.FILL_HORIZONTAL : GridData.FILL_BOTH);
+    d.horizontalSpan = ((GridLayout) t.getComposite().getLayout()).numColumns;
+    if (hoehe > 0)
+      d.heightHint = hoehe;
+    c.setLayoutData(d);
+    return c;
+  }
+
+  static void faerben(TableItem i, boolean warnung, boolean blass)
+  {
+    i.setForeground(warnung ? Color.ERROR.getSWTColor() : blass ? Color.COMMENT.getSWTColor() : null);
   }
 
   interface Arbeit
