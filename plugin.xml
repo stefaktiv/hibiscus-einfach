@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="ISO-8859-1"?>
+
+<plugin xmlns="http://www.willuhn.de/schema/jameica-plugin"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.willuhn.de/schema/jameica-plugin https://www.willuhn.de/schema/jameica-plugin-1.5.xsd"
+        name="hibiscus.einfach" version="1.8.1" class="de.stefaktiv.hibiscus.einfach.EinfachPlugin">
+
+  <description>Vereinfachte, seniorengerechte Oberfläche für Hibiscus</description>
+  <license>GPL-2.0-or-later - http://www.gnu.org/licenses/old-licenses/gpl-2.0.html</license>
+
+  <requires jameica="2.12.0+">
+    <import plugin="hibiscus" version="2.12.0+"/>
+  </requires>
+
+  <classfinder>
+    <include>hibiscus\.einfach\.jar</include>
+    <include>.*\.class</include>
+  </classfinder>
+
+  <menu>
+    <item id="hibiscus.einfach.menu" name="&amp;Einfache Ansicht">
+      <item id="hibiscus.einfach.menu.open" name="Einfache Ansicht öffnen" shortcut="ALT+E" action="de.stefaktiv.hibiscus.einfach.gui.EinfacheAnsichtOeffnen" />
+    </item>
+  </menu>
+
+  <navigation>
+    <item id="hibiscus.einfach.navi" name="Einfache Ansicht" icon-close="folder.png" icon-open="folder-open.png">
+      <item id="hibiscus.einfach.navi.open"    name="Einfache Ansicht öffnen"                    action="de.stefaktiv.hibiscus.einfach.gui.EinfacheAnsichtOeffnen" />
+      <item id="hibiscus.einfach.navi.passwort" name="Gro&#223;es Fenster f&#252;r das Programmpasswort" action="de.stefaktiv.hibiscus.einfach.gui.PasswortFenster" />
+      <item id="hibiscus.einfach.navi.checked" name="Spalte &quot;Geprüft&quot; ein-/ausblenden" action="de.stefaktiv.hibiscus.einfach.gui.SpalteGeprueftUmschalten" />
+    </item>
+  </navigation>
+
+</plugin>
