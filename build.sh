@@ -26,16 +26,16 @@ javac --release 17 -nowarn -encoding UTF-8 -d bin -cp "$CP" $(find src -name '*.
 
 # Quellcode und Lizenz mit in die .jar (wird von Jameica ignoriert)
 cp -r src/. bin/
-cp LICENSE bin/
+cp LICENSE NOTICE bin/
 
 (cd bin && jar cf ../dist/hibiscus.einfach/hibiscus.einfach.jar .)
-cp plugin.xml LICENSE dist/hibiscus.einfach/
+cp plugin.xml LICENSE NOTICE dist/hibiscus.einfach/
 (cd dist && jar cfM "$NAME.zip" hibiscus.einfach)
 
 # Quellcode-Paket
 SRC="dist/hibiscus.einfach-$VERSION-src"
 mkdir -p $SRC
-cp -r src docs plugin.xml build.sh README.md CHANGELOG.md LICENSE $SRC/
+cp -r src docs plugin.xml build.sh README.md CHANGELOG.md LICENSE NOTICE $SRC/
 (cd dist && jar cfM "$NAME-src.zip" "hibiscus.einfach-$VERSION-src")
 rm -rf $SRC bin
 

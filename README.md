@@ -323,5 +323,5 @@ Der Quellcode liegt zusätzlich in der `hibiscus.einfach.jar` (wird von Jameica 
 Copyright (c) 2026 stefaktiv
 
 Freie Software unter der **GNU General Public License, Version 2 oder später**
-(GPL-2.0-or-later) – wie Hibiscus und Jameica selbst. Siehe [LICENSE](LICENSE).
+(GPL-2.0-or-later) – wie Hibiscus und Jameica selbst. Lizenztext: [LICENSE](LICENSE), Hinweise: [NOTICE](NOTICE).
 Ohne jede Gewährleistung.
