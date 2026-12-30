@@ -683,7 +683,7 @@ public class HauptView extends AbstractView
   /**
    * Prueft, ob gerade noch ein Bankvorgang laeuft. Wenn ja, wird ein Hinweis angezeigt.
    * Ohne diese Pruefung wuerde Hibiscus einen zweiten Vorgang nur mit einer Meldung in der
-   * (ausgeblendeten) Statusleiste ablehnen - die Bedienerin saehe also gar nichts.
+   * (ausgeblendeten) Statusleiste ablehnen - die Anwender saehen also gar nichts.
    * @return true, wenn gewartet werden muss.
    */
   private boolean bitteWarten()

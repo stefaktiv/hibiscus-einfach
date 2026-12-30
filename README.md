@@ -110,6 +110,11 @@ Dafür gibt es weiterhin die normale Hibiscus-Oberfläche.
   werden vor dem Absenden genannt.
 - Es wird eine **normale (Standard-)Überweisung** gesendet. Echtzeitüberweisung nur, wenn der Helfer
   `ueberweisung.echtzeit=true` einstellt (siehe Feineinstellungen); die Zusammenfassung zeigt das dann an.
+- Meldet die Bank beim **Namensabgleich** eine Abweichung, erscheint das Hibiscus-Fenster dazu in der
+  einfachen Ansicht ebenfalls vergrößert:
+
+![Namensabgleich](docs/namensabgleich.png)
+
 - Neue Empfänger werden (abschaltbar) ins Adressbuch übernommen.
 - Die eigentliche Übertragung inkl. **PIN/TAN bzw. Chipkarte** läuft unverändert über Hibiscus.
 
@@ -144,7 +149,7 @@ Einrichtung (in der Helfer-Ansicht): **Einfache Ansicht → Großes Fenster für
 Verknüpfung ergänzt werden muss, z. B.:
 
 ```
-"C:\Program Files\Jameica\jameica-win64.exe" -P C:\Users\Erika\.jameica\programmpasswort.bat
+"C:\Program Files\Jameica\jameica-win64.exe" -P C:\Users\Benutzer\.jameica\programmpasswort.bat
 ```
 
 Mit „Fenster ausprobieren“ lässt sich das Fenster vorher testen (das Passwort wird dabei nur geprüft).
@@ -192,9 +197,11 @@ Unter Windows hilft zusätzlich eine höhere Anzeigeskalierung (z. B. 125 %).
 
 ## Wichtige Hinweise
 
-- **Getestet** mit Jameica 2.12.0 / Hibiscus 2.12.2 (bis Version 1.7.1 zusätzlich mit dem Entwicklungsstand
-  2.13), mit Testdaten und simulierten Bankvorgängen; das große Passwort-Fenster bisher nur unter Linux. Bitte vor dem Einsatz einmal selbst einen
-  echten Umsatzabruf und eine kleine Testüberweisung durchführen.
+- **Getestet** mit Jameica 2.12.0 / Hibiscus 2.12.2 unter Linux, mit Testdaten und simulierten
+  Bankvorgängen (Version 1.8.1 zusätzlich gegen den Hibiscus-Entwicklungsstand kompiliert). **Nicht getestet:**
+  echte Bankverbindung, echte TAN/Chipkarte, Windows (auch das große Passwort-Fenster nur unter Linux),
+  der Namensabgleich mit einer echten Bankantwort. Bitte vor dem Einsatz einmal selbst einen echten
+  Umsatzabruf, einen „Alle Konten“-Abruf und eine kleine Testüberweisung durchführen.
 - **Eigene Bestätigung bei Überweisungen:** Die einfache Maske ersetzt den Hibiscus-eigenen
   Bestätigungsdialog durch eine eigene, große Zusammenfassung. Überweisungen werden immer
   sofort (Termin = heute) ausgeführt. PIN/TAN bzw. Chipkarte laufen unverändert über Hibiscus.
@@ -229,6 +236,54 @@ Unter Windows hilft zusätzlich eine höhere Anzeigeskalierung (z. B. 125 %).
 - **Entstehung:** Der Code wurde mit Unterstützung einer KI (Claude von Anthropic) erstellt.
   Rückmeldungen und Verbesserungsvorschläge sind willkommen.
 
+## Häufige Fragen
+
+**Kann man die PIN dauerhaft speichern, damit sie nicht jedes Mal abgefragt wird?**
+In Hibiscus unter *Einstellungen → Grundeinstellungen → Sicherheit → „PIN-Eingaben permanent speichern
+(nur bei PIN/TAN)“*. Das geht nur bei PIN/TAN-Zugängen (z. B. chipTAN, bei dem der Kartenleser die TAN
+erzeugt), nicht bei einer HBCI-Chipkarte, deren PIN am Leser eingegeben wird. Die Option ist gesperrt,
+wenn das Master-Passwort per Startparameter `-p` oder `-w` übergeben wird; mit `-P` bleibt sie möglich.
+Die TAN für Überweisungen ist immer nötig.
+
+**Geht der Start ganz ohne Master-Passwort-Eingabe?**
+Ja, mit `-P` und einem eigenen kleinen Skript, das nur das Passwort ausgibt. Das wirkt wie `-p`, aber
+„PIN permanent speichern“ bleibt möglich. Nachteil: Das Passwort steht im Klartext in einer Datei –
+wer Zugriff auf den Rechner hat, kann es lesen.
+
+**Gibt es eine Anmeldung per Windows Hello?**
+Ein fertiges Plugin dafür ist nicht bekannt. Denkbar wäre es über `-P`: Das Master-Passwort wird mit der
+Windows-Verschlüsselung (DPAPI) an das Windows-Konto gebunden. Das ist noch nicht umgesetzt (siehe Ideen).
+
+**Warum meldet der Namensabgleich „Keine Übereinstimmung“, aber ohne Vorschlag?**
+Einen Namensvorschlag liefert die Bank nur bei „Beinahe Übereinstimmung“. Bei „Keine Übereinstimmung“
+nennt sie den Kontoinhaber aus Datenschutzgründen nicht. Häufige Ursachen: Gemeinschaftskonten oder Firmen,
+deren Konto anders heißt als auf der Rechnung. Bis Version 1.8.0 hat außerdem das Plugin selbst Umlaute
+und „&“ im Namen umgewandelt; das ist seit 1.8.1 behoben.
+
+**Erkennt Hibiscus, ob die Bank Echtzeitüberweisungen anbietet?**
+Nein. Hibiscus sendet den Auftrag als Echtzeitüberweisung und meldet einen Fehler, wenn die Bank sie nicht
+unterstützt. Die normale Hibiscus-Maske „Neue SEPA-Überweisung“ legt seit Hibiscus 2.12 neue Aufträge
+standardmäßig als Echtzeitüberweisung an (dort im Auftrag abwählbar). Dieses Plugin sendet normale
+Überweisungen; Echtzeit nur mit `ueberweisung.echtzeit=true`.
+
+**Sind die „Nachrichten der Bank“ (Briefumschlag) die Kontoauszüge?**
+Nein. Das sind Textmitteilungen der Bank (Wartung, Sicherheitshinweise …). Elektronische Kontoauszüge
+holt „Alle Konten abrufen“ bzw. bei nur einem Konto „Aktuelle Kontoumsätze holen“; ansehen kann man sie
+in Hibiscus unter „Elektr. Kontoauszüge“.
+
+**Wo finde ich den Quellcode in der installierten Version?**
+Die `hibiscus.einfach.jar` ist ein ZIP-Archiv; die `.java`-Dateien liegen direkt mit darin.
+
+## Ideen und offene Punkte
+
+Rückmeldungen und Erfahrungsberichte sind willkommen – vor allem Tests mit echter Bank und unter Windows.
+
+- [ ] Großes Passwort-Fenster unter Windows testen (Verknüpfung mit `-P …\programmpasswort.bat`)
+- [ ] Start per Windows Hello (über `-P`, Master-Passwort per DPAPI an das Windows-Konto gebunden)
+- [ ] Knopf zum Anzeigen der elektronischen Kontoauszüge direkt in der einfachen Ansicht
+- [ ] Den Jameica-Hinweisbalken oben (grün/rot) in der einfachen Ansicht ausblenden
+- [ ] Optional: Echtzeitüberweisung je Konto einstellbar statt global
+
 ## Selbst bauen
 
 ```bash
@@ -244,7 +299,11 @@ Der Quellcode liegt zusätzlich in der `hibiscus.einfach.jar` (wird von Jameica 
 
 - `HauptView` / `UeberweisungView`: eigene Jameica-Views mit reinem SWT und großen Schriften (`Stil`)
 - Abruf: `de.willuhn.jameica.hbci.gui.action.KontoFetchUmsaetze`
-- Überweisung: `AuslandsUeberweisung` (SEPA) + `SynchronizeJobSepaUeberweisung` über die Hibiscus-SyncEngine
+- Überweisung: `AuslandsUeberweisung` (SEPA, `setInstantPayment(false)` außer bei `ueberweisung.echtzeit=true`)
+  + `SynchronizeJobSepaUeberweisung` über die Hibiscus-SyncEngine; Prüfung der Zeichen gegen
+  `HBCIProperties.HBCI_SEPA_VALIDCHARS`
+- Große Hibiscus-Fenster: `DialogLupe` erkennt PIN-/TAN-Fenster und den Namensabgleich (`VoPResultDialog`)
+  am Titel und vergrößert Schrift, Knöpfe, Tabellenspalten und QR-Code
 - Abruf aller Konten: `AlleKontenAbrufen` erzeugt pro Konto `SynchronizeJobKontoauszug` (force) und – falls
   `backend.supports(...)` – `SynchronizeJobKontoauszugPdf` (force), gruppiert nach Backend, Ausführung über
   `de.willuhn.jameica.hbci.gui.action.Synchronize`; Ende über Queue `hibiscus.syncengine.status`;

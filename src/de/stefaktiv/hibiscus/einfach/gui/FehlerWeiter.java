@@ -29,7 +29,7 @@ import de.willuhn.util.ProgressMonitor;
 /**
  * Beim Abruf aller Konten: Schlaegt der Abruf eines Kontos fehl, fragt Hibiscus
  * normalerweise in einem kleinen Fenster "Synchronisierung fehlgeschlagen. Moechten
- * Sie den Vorgang dennoch fortsetzen?". Fuer die Bedienerin ist das verwirrend.
+ * Sie den Vorgang dennoch fortsetzen?". Fuer die Anwender ist das verwirrend.
  *
  * Waehrend des Sammelabrufs wird die Frage deshalb vom Plugin beantwortet: Es geht
  * mit den uebrigen Konten weiter, der Fehler wird gezaehlt und am Ende in der
