@@ -1,4 +1,4 @@
-# Hibiscus Haushalt 0.4.0
+# Hibiscus Haushalt 0.5.0
 
 Plugin für Jameica/Hibiscus mit drei Teilen: regelmäßige Zahlungen, Budgets und Zählerstände (Strom, Einspeisung,
 Wasser, Gas und andere). Umsätze und Zählerstände aus WISO Mein Geld lassen sich übernehmen.
@@ -64,21 +64,30 @@ Anfangsstand des neuen mit dem Häkchen „Neuer Zähler“.
 ## Umsätze aus WISO Mein Geld übernehmen
 
 1. Datenbank sichern und in Hibiscus die Umsätze aller Konten abrufen.
-2. In WISO unter „Buchungen > Aktionen > Export“ jedes Konto einzeln als **QIF-Datei** speichern. Nur dieses Format enthält
-   den vollen Pfad der Kategorie.
-3. „Haushalt > Umsätze aus WISO“ öffnen, Konto und Datei wählen und auf „Prüfen“ klicken. Dabei wird noch nichts geändert.
-4. Das Ergebnis ansehen und „Übernehmen“ wählen. Es wird alles gespeichert oder nichts.
+2. In WISO unter „Ansicht > Buchungsliste anpassen“ alle Spalten einblenden und den Filter zurücksetzen. Dann „Buchungen >
+   Aktionen > Export > Excel/CSV-Datei“ wählen und die Frage nach den Splitbuchungen mit Ja beantworten.
+3. In WISO auch den Kategorienbaum exportieren (Datei mit der Endung `.Tre`).
+4. „Haushalt > Umsätze aus WISO“ öffnen, Konto, Datei und Kategorienbaum wählen und auf „Prüfen“ klicken. Dabei wird noch
+   nichts geändert.
+5. Das Ergebnis ansehen und „Übernehmen“ wählen. Es wird alles gespeichert oder nichts.
 
+- Die Datei darf mehrere Konten enthalten. Dann wählst du zusätzlich das Konto in WISO aus.
+- Nötig sind die Spalten BuchungID, Buchungsdatum, Wertstellung, Empfänger/Auftraggeber, Verwendungszweck, Kategorie,
+  Kategorie (lang) und Betrag. Genutzt werden auch Stand, Kontoname, IBAN/KontoNr, BIC/BLZ, Buchungstext, Notiz, End to End ID,
+  Kundenreferenz, Mandatsreferenz, Gläubiger ID, Abw. Empfänger und Abw. Auftraggeber.
+- WISO trennt die Ebenen einer Kategorie mit „ - “, und manche Namen enthalten das selbst. Mit dem Kategorienbaum ist der Pfad
+  eindeutig. Kommt so ein Name nicht vor oder gibt es die Kategorien schon in Hibiscus, geht es auch ohne.
+- Auch die QIF-Datei lässt sich einlesen, für jedes Konto einzeln. Sie enthält weniger Angaben.
 - In Hibiscus muss vorher nichts gelöscht werden. Eingefügt wird nur, was fehlt. Vorhandene Umsätze bleiben und bekommen die
   Kategorie aus WISO, wenn ihnen noch keine fest zugeordnet ist. Dieselbe Datei kann man gefahrlos noch einmal einlesen.
 - Fehlende Buchungen der letzten 90 Tage vor dem letzten Abruf fügt das Plugin nicht ein, weil die Bank sie noch liefern kann.
   Hol sie dir von dort: beim Konto mit der rechten Maustaste „Erweitert > Saldo und Datum zurücksetzen“, dann neu abrufen.
   Liefert die Bank weniger, lässt sich der Tag unter „Fehlende einfügen bis“ ändern.
 - Fehlende Kategorien legt das Plugin samt Oberkategorien an. Regeln aus WISO stehen nicht in der Datei.
-- IBAN, BIC, Gläubiger-ID, Mandat und Referenz kommen aus dem Text in die passenden Felder von Hibiscus.
+- IBAN, BIC, Gläubiger-ID, Mandat und Referenz kommen in die passenden Felder von Hibiscus, auch wenn sie nur im Text stehen.
 - Aus einer aufgeteilten Buchung wird je Teil ein Umsatz mit einer Notiz, weil Hibiscus je Umsatz nur eine Kategorie kennt.
-- Der Kontostand fehlt in der Datei. Das Plugin rechnet ihn vom Kontostand der Bank rückwärts und meldet, wo er nicht passt.
-- WISO kennt nur ein Datum. Es gilt in Hibiscus für Buchungstag und Wertstellung.
+- Den Kontostand rechnet das Plugin vom Stand der Bank rückwärts und vergleicht ihn mit der Spalte „Stand“ aus WISO.
+- In der QIF-Datei steht nur ein Datum. Es gilt dann für Buchungstag und Wertstellung.
 
 ## Zählerstände aus WISO Mein Geld übernehmen
 

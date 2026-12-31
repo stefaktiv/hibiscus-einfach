@@ -50,6 +50,27 @@ public final class WisoUebernahme
     }
   }
 
+  /** Alle Kategorien, die es in Hibiscus schon gibt. */
+  public static List<List<String>> vorhandene() throws ApplicationException
+  {
+    try
+    {
+      List<List<String>> l = new java.util.ArrayList<>();
+      for (UmsatzTyp t : new WisoUebernahme().kategorien.values())
+      {
+        java.util.LinkedList<String> pfad = new java.util.LinkedList<>();
+        for (UmsatzTyp p = t; p != null; p = (UmsatzTyp) p.getParent())
+          pfad.addFirst(p.getName());
+        l.add(pfad);
+      }
+      return l;
+    }
+    catch (RemoteException e)
+    {
+      throw new ApplicationException("Die Kategorien konnten nicht gelesen werden: " + e.getMessage(), e);
+    }
+  }
+
   /** Kategorien, die beim Uebernehmen neu entstehen. */
   public static int neueKategorien(WisoAbgleich a) throws ApplicationException
   {
@@ -124,14 +145,14 @@ public final class WisoUebernahme
       Umsatz u = (Umsatz) db.createObject(Umsatz.class, null);
       u.setKonto(konto);
       u.setDatum(Date.valueOf(s.datum));
-      u.setValuta(Date.valueOf(s.datum));
+      u.setValuta(Date.valueOf(s.valuta == null ? s.datum : s.valuta));
       u.setBetrag(s.cent / 100.0);
       u.setSaldo(a.staende(e)[i]);
       u.setGegenkontoName(kurz(s.name, 255));
       u.setGegenkontoName2(s.name2);
       u.setGegenkontoNummer(s.iban);
       u.setGegenkontoBLZ(s.bic);
-      u.setArt(kurz(s.art, 100));
+      u.setArt(kurz(s.art, 500));
       u.setCreditorId(s.glaeubiger);
       u.setMandateId(s.mandat);
       u.setEndToEndId(s.referenz);

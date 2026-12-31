@@ -8,14 +8,17 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 
 import de.stefaktiv.hibiscus.haushalt.daten.Buchung;
 import de.stefaktiv.hibiscus.haushalt.daten.Datenbank;
 import de.stefaktiv.hibiscus.haushalt.daten.WisoUebernahme;
 import de.stefaktiv.hibiscus.haushalt.rechnung.Csv;
+import de.stefaktiv.hibiscus.haushalt.rechnung.Pfade;
 import de.stefaktiv.hibiscus.haushalt.rechnung.Qif;
 import de.stefaktiv.hibiscus.haushalt.rechnung.WisoAbgleich;
 import de.stefaktiv.hibiscus.haushalt.rechnung.WisoAbgleich.Status;
+import de.stefaktiv.hibiscus.haushalt.rechnung.WisoListe;
 import de.willuhn.jameica.gui.AbstractView;
 import de.willuhn.jameica.gui.GUI;
 import de.willuhn.jameica.gui.formatter.DateFormatter;
@@ -35,7 +38,7 @@ import de.willuhn.jameica.system.BackgroundTask;
 import de.willuhn.util.ApplicationException;
 import de.willuhn.util.ProgressMonitor;
 
-/** Uebernimmt die Umsaetze eines Kontos aus der QIF-Datei von WISO Mein Geld. */
+/** Uebernimmt die Umsaetze eines Kontos aus dem Export von WISO Mein Geld. */
 public class WisoUmsaetze extends AbstractView
 {
   /** So viele Tage liefern Banken ueblicherweise beim Abruf. */
@@ -47,23 +50,55 @@ public class WisoUmsaetze extends AbstractView
   {
     Konto konto;
     String datei;
+    String baum;
+    /** Konten in der Datei. */
+    List<String> wisoKonten = List.of();
+    String wisoKonto;
+    /** Kontostand vor der ersten Buchung laut WISO in Cent oder null. */
+    Long wisoAnfang;
+    boolean standPasstNicht;
     /** Eingabe des Benutzers oder null. */
     LocalDate wunsch;
     LocalDate bis;
     WisoAbgleich abgleich;
     int kategorien;
     Status zeigen;
+    /** Meldung, wenn die Pruefung nicht geklappt hat. */
+    String fehler;
 
     void pruefen() throws Exception
     {
       File f = new File(datei);
       if (!f.isFile())
         throw new ApplicationException("Die Datei gibt es nicht: " + datei);
-      List<Qif.Satz> saetze = Qif.lesen(Csv.text(Files.readAllBytes(f.toPath())));
+      List<Qif.Satz> saetze = saetze(Files.readAllBytes(f.toPath()));
+      abgleich = null;
+      if (saetze == null)
+        return;
       List<Buchung> umsaetze = Datenbank.umsaetze(Integer.parseInt(konto.getID()));
       bis = wunsch != null ? wunsch : grenze(saetze);
-      abgleich = new WisoAbgleich(saetze, umsaetze, bis);
+      abgleich = new WisoAbgleich(saetze, umsaetze, bis, wisoAnfang);
       kategorien = WisoUebernahme.neueKategorien(abgleich);
+    }
+
+    /** @return null, wenn der Benutzer erst das Konto auswaehlen muss. */
+    private List<Qif.Satz> saetze(byte[] b) throws Exception
+    {
+      if (Csv.text(b).stripLeading().startsWith("!"))
+        return Qif.lesen(Csv.text(b));
+      List<List<String>> bekannt = WisoUebernahme.vorhandene();
+      if (baum != null)
+        bekannt = Pfade.baum(Csv.text(Files.readAllBytes(new File(baum).toPath())));
+      Map<String, WisoListe.Konto> l = WisoListe.lesen(b, new Pfade(bekannt));
+      wisoKonten = new ArrayList<>(l.keySet());
+      if (wisoKonten.size() == 1)
+        wisoKonto = wisoKonten.get(0);
+      WisoListe.Konto k = l.get(wisoKonto);
+      if (k == null)
+        return null;
+      wisoAnfang = k.anfang;
+      standPasstNicht = k.standPasstNicht;
+      return k.saetze;
     }
 
     /** Was die Bank noch liefern kann, soll auch von dort kommen. Sonst wird es beim Abruf doppelt. */
@@ -125,6 +160,8 @@ public class WisoUmsaetze extends AbstractView
 
   private KontoInput konto;
   private FileInput datei;
+  private FileInput baum;
+  private SelectInput wisoKonto;
   private DateInput bis;
 
   @Override
@@ -134,20 +171,34 @@ public class WisoUmsaetze extends AbstractView
     Stand s = getCurrentObject() instanceof Stand ? (Stand) getCurrentObject() : new Stand();
 
     LabelGroup g = new LabelGroup(getParent(), "Datei auswählen");
-    g.addText("In WISO unter „Buchungen > Aktionen > Export“ das Format „QIF-Datei“ wählen, für jedes Konto einzeln. "
-        + "Vorher die Umsätze in Hibiscus abrufen und die Datenbank sichern. In Hibiscus muss nichts gelöscht werden: "
+    g.addText("In WISO unter „Ansicht > Buchungsliste anpassen“ alle Spalten einblenden, dann „Buchungen > Aktionen > Export > "
+        + "Excel/CSV-Datei“ wählen und Splitbuchungen mit exportieren. Vorher die Umsätze in Hibiscus abrufen und die Datenbank sichern. In Hibiscus muss nichts gelöscht werden: "
         + "Eingefügt wird nur, was fehlt.", true);
     konto = new KontoInput(s.konto, KontoFilter.ALL);
     konto.setSupportGroups(false);
-    datei = new FileInput(s.datei, false, new String[] { "*.qif;*.QIF", "*.*" });
+    datei = new FileInput(s.datei, false, new String[] { "*.xlsx;*.csv;*.qif", "*.*" });
+    baum = new FileInput(s.baum, false, new String[] { "*.Tre;*.tre", "*.*" });
     bis = new DateInput(Hilfe.date(s.wunsch));
     bis.setComment("leer = automatisch");
     g.addLabelPair("Konto in Hibiscus", konto);
-    g.addLabelPair("QIF-Datei", datei);
+    g.addLabelPair("Datei aus WISO", datei);
+    g.addLabelPair("Kategorienbaum (.Tre)", baum);
+    wisoKonto = null;
+    if (s.wisoKonten.size() > 1)
+    {
+      wisoKonto = new SelectInput(s.wisoKonten, s.wisoKonto);
+      wisoKonto.setPleaseChoose("Bitte auswählen");
+      g.addLabelPair("Konto in WISO", wisoKonto);
+    }
     g.addLabelPair("Fehlende einfügen bis", bis);
 
-    if (s.abgleich != null)
+    if (s.fehler != null)
+      new LabelGroup(getParent(), "Prüfung nicht möglich").addText(s.fehler, true, Color.ERROR);
+    else if (s.abgleich != null)
       ergebnis(s);
+    else if (s.wisoKonten.size() > 1)
+      new LabelGroup(getParent(), "Konto auswählen").addText("Die Datei enthält " + s.wisoKonten.size()
+          + " Konten. Bitte oben bei „Konto in WISO“ das passende auswählen und noch einmal prüfen.", true);
 
     ButtonArea b = new ButtonArea();
     b.addButton("Prüfen", x -> Hilfe.ausfuehren(this::pruefen), null, s.abgleich == null, "view-refresh.png");
@@ -164,9 +215,22 @@ public class WisoUmsaetze extends AbstractView
     if (s.konto == null)
       throw new ApplicationException("Bitte das Konto auswählen, zu dem die Datei gehört.");
     if (s.datei == null)
-      throw new ApplicationException("Bitte die QIF-Datei auswählen.");
+      throw new ApplicationException("Bitte die Datei aus WISO auswählen.");
+    s.baum = Hilfe.text(baum);
+    if (s.baum != null && !new File(s.baum).isFile())
+      throw new ApplicationException("Die Datei gibt es nicht: " + s.baum);
+    s.wisoKonto = wisoKonto == null ? null : (String) wisoKonto.getValue();
     s.wunsch = bis.getValue() == null ? null : Hilfe.datum(bis);
-    s.pruefen();
+    try
+    {
+      s.pruefen();
+    }
+    catch (ApplicationException e)
+    {
+      // In der Statuszeile waere der Text zu lang
+      s.abgleich = null;
+      s.fehler = e.getMessage();
+    }
     GUI.startView(WisoUmsaetze.class, s);
   }
 
@@ -177,10 +241,7 @@ public class WisoUmsaetze extends AbstractView
     LabelGroup g = new LabelGroup(getParent(), "Ergebnis der Prüfung");
     g.addText(l.size() + " Buchungen vom " + l.get(0).satz.datum.format(Hilfe.DATUM) + " bis "
         + l.get(l.size() - 1).satz.datum.format(Hilfe.DATUM) + ". " + zahlen(a) + ", neue Kategorien: " + s.kategorien + ".", true);
-    if (a.anzahl(Status.NEU) > 0)
-      g.addText("Kontostand vor der ersten Buchung: " + Hilfe.euro(a.anfang) + ". " + (a.geprueft
-          ? "Gerechnet vom Kontostand der Bank rückwärts. Er muss mit WISO übereinstimmen, sonst fehlt etwas oder ist doppelt."
-          : "In diesem Konto gibt es keinen Kontostand der Bank. Das Plugin rechnet deshalb ab 0 Euro."), true);
+    kontostand(g, s);
     if (a.anzahl(Status.SPAETER) > 0)
       g.addText("Nach dem " + s.bis.format(Hilfe.DATUM) + " fehlen Buchungen in Hibiscus: " + a.anzahl(Status.SPAETER) + ". Sie bleiben weg, "
           + "weil die Bank sie noch liefern kann und sie dann doppelt wären. Rufe zuerst die Umsätze ab und prüfe noch einmal.", true, Color.ERROR);
@@ -229,6 +290,28 @@ public class WisoUmsaetze extends AbstractView
     t.addColumn("Betrag", "betrag", Hilfe.EURO, false, Column.ALIGN_RIGHT);
     t.addColumn("Status", "status");
     t.paint(getParent());
+  }
+
+  private static void kontostand(LabelGroup g, Stand s)
+  {
+    WisoAbgleich a = s.abgleich;
+    String text = "Kontostand vor der ersten Buchung: " + Hilfe.euro(a.anfang) + ". ";
+    boolean fehler = false;
+    if (!a.geprueft)
+      text += s.wisoAnfang != null ? "Er stammt aus WISO, weil es in diesem Konto keinen Kontostand der Bank gibt."
+          : "In diesem Konto gibt es keinen Kontostand der Bank. Das Plugin rechnet deshalb ab 0 Euro.";
+    else if (s.wisoAnfang != null)
+    {
+      double d = a.anfang - s.wisoAnfang / 100.0;
+      fehler = Math.abs(d) >= 0.005;
+      text += fehler ? "Laut WISO waren es " + Hilfe.euro(s.wisoAnfang / 100.0) + ". Es fehlt etwas oder ist doppelt, zusammen " + Hilfe.euro(d) + "."
+          : "Bank und WISO stimmen überein.";
+    }
+    else
+      text += "Gerechnet vom Kontostand der Bank rückwärts. Er muss mit WISO übereinstimmen, sonst fehlt etwas oder ist doppelt.";
+    if (s.standPasstNicht)
+      text += " Die Spalte „Stand“ in der Datei passt nicht zur Summe der Buchungen und hilft deshalb nicht. War in WISO ein Filter gesetzt?";
+    g.addText(text, true, fehler ? Color.ERROR : null);
   }
 
   private static String zahlen(WisoAbgleich a)

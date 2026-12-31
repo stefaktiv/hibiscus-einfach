@@ -19,7 +19,7 @@ import de.stefaktiv.hibiscus.haushalt.daten.Buchung;
  */
 public final class WisoAbgleich
 {
-  /** WISO kennt nur ein Datum, die Bank Buchungstag und Wertstellung. */
+  /** In QIF steht nur ein Datum, die Bank kennt Buchungstag und Wertstellung. */
   private static final int TAGE = 5;
 
   public enum Status
@@ -69,7 +69,7 @@ public final class WisoAbgleich
 
   public final List<Eintrag> eintraege = new ArrayList<>();
   public final List<Bruch> brueche = new ArrayList<>();
-  /** Kontostand vor der ersten Buchung. */
+  /** Kontostand vor dem Tag der ersten Buchung aus WISO. */
   public double anfang;
   /** true, wenn der Kontostand der Bank bekannt ist. */
   public boolean geprueft;
@@ -80,8 +80,9 @@ public final class WisoAbgleich
    * @param saetze Buchungen aus WISO, die aelteste zuerst.
    * @param umsaetze alle gebuchten Umsaetze des Kontos, sortiert nach Datum und ID.
    * @param bis fehlende Buchungen nur bis zu diesem Tag einfuegen.
+   * @param wisoAnfang Kontostand in Cent vor der ersten Buchung laut WISO oder null. Gilt nur, wenn die Bank keinen geliefert hat.
    */
-  public WisoAbgleich(List<Qif.Satz> saetze, List<Buchung> umsaetze, LocalDate bis)
+  public WisoAbgleich(List<Qif.Satz> saetze, List<Buchung> umsaetze, LocalDate bis, Long wisoAnfang)
   {
     this.umsaetze = umsaetze;
     for (Qif.Satz s : saetze)
@@ -94,7 +95,7 @@ public final class WisoAbgleich
       else if (e.status == Status.DA && e.umsatz != null && !e.umsatz.kategorieFest && e.satz.teile.isEmpty() && !e.satz.kategorie.isEmpty())
         e.status = Status.KATEGORIE;
     }
-    kontostand();
+    kontostand(wisoAnfang);
   }
 
   public long anzahl(Status s)
@@ -157,7 +158,9 @@ public final class WisoAbgleich
     long abstand = Long.MAX_VALUE;
     for (Buchung b : frei.getOrDefault(s.cent, List.of()))
     {
-      long tage = Math.min(tage(s.datum, b.datum), b.valuta == null ? Long.MAX_VALUE : tage(s.datum, b.valuta));
+      long tage = Math.min(tage(s.datum, b.datum), tage(s.valuta == null ? s.datum : s.valuta, b.valuta == null ? b.datum : b.valuta));
+      if (s.valuta == null && b.valuta != null)
+        tage = Math.min(tage, tage(s.datum, b.valuta));
       if (tage > (stufe < 2 ? 0 : TAGE) || tage >= abstand)
         continue;
       if (stufe % 2 == 0 && !partner(s, b))
@@ -197,7 +200,7 @@ public final class WisoAbgleich
 
   private final Map<Eintrag, double[]> staende = new HashMap<>();
 
-  private void kontostand()
+  private void kontostand(Long wisoAnfang)
   {
     TreeMap<LocalDate, List<Buchung>> alt = new TreeMap<>();
     TreeMap<LocalDate, List<Eintrag>> neu = new TreeMap<>();
@@ -243,13 +246,23 @@ public final class WisoAbgleich
       ende.put(l.get(i), stand);
       stand -= summe[i];
     }
-    anfang = stand / 100.0;
+    long vorher = stand;
     stand = letzter < 0 ? 0 : bekannt[letzter];
     for (int i = letzter + 1; i < l.size(); ++i)
     {
       stand += summe[i];
       ende.put(l.get(i), stand);
     }
+    // Stand vor dem ersten Tag aus WISO. In Hibiscus kann es noch aeltere Umsaetze geben.
+    for (int i = 0; i < l.size() && l.get(i).isBefore(eintraege.get(0).satz.datum); ++i)
+      vorher = ende.get(l.get(i));
+    if (!geprueft && wisoAnfang != null)
+    {
+      long plus = wisoAnfang - vorher;
+      ende.replaceAll((tag, x) -> x + plus);
+      vorher = wisoAnfang;
+    }
+    anfang = vorher / 100.0;
     for (Map.Entry<LocalDate, List<Eintrag>> t : neu.entrySet())
     {
       long s = ende.get(t.getKey());

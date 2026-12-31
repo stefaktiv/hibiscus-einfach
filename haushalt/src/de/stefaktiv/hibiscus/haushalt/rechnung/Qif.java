@@ -19,6 +19,8 @@ public final class Qif
   public static class Satz
   {
     public LocalDate datum;
+    /** Wertstellung oder null, wenn WISO nur ein Datum liefert. */
+    public LocalDate valuta;
     public long cent;
     public String name = "";
     /** Verwendungszweck ohne die Angaben, die ein eigenes Feld haben. */
@@ -33,7 +35,6 @@ public final class Qif
     public String referenz;
     public String kundenreferenz;
     public String name2;
-    /** Nur bei Teilen gesetzt. */
     public String notiz;
     public List<Satz> teile = List.of();
 
@@ -264,9 +265,33 @@ public final class Qif
     }
     if (rest != 0)
       s.teile.add(teil(s, rest, List.of(), "Rest ohne Kategorie"));
+    beschriften(s);
+    return s;
+  }
+
+  private static void beschriften(Satz s)
+  {
     for (int i = 0; i < s.teile.size(); ++i)
-      s.teile.get(i).notiz = "Teil " + (i + 1) + " von " + s.teile.size() + " einer aufgeteilten Buchung über "
-          + String.format(Locale.GERMANY, "%,.2f €", s.cent / 100.0);
+    {
+      Satz t = s.teile.get(i);
+      t.notiz = "Teil " + (i + 1) + " von " + s.teile.size() + " einer aufgeteilten Buchung über "
+          + String.format(Locale.GERMANY, "%,.2f €", s.cent / 100.0) + (t.notiz == null ? "" : "\n" + t.notiz);
+    }
+  }
+
+  /** Buchung aus einzeln gelesenen Teilen. Was bei einem Teil fehlt, kommt aus der Gesamtbuchung. */
+  static Satz aufgeteilt(Satz vorlage, long cent, List<Satz> teile)
+  {
+    Satz s = teil(vorlage, cent, List.of(), "");
+    s.teile = new ArrayList<>();
+    for (Satz x : teile)
+    {
+      Satz t = teil(s, x.cent, x.kategorie, x.zweck);
+      t.name = x.name.isEmpty() ? s.name : x.name;
+      t.notiz = x.notiz;
+      s.teile.add(t);
+    }
+    beschriften(s);
     return s;
   }
 
@@ -274,6 +299,7 @@ public final class Qif
   {
     Satz t = new Satz();
     t.datum = s.datum;
+    t.valuta = s.valuta;
     t.cent = cent;
     t.name = s.name;
     t.name2 = s.name2;
@@ -293,7 +319,7 @@ public final class Qif
   private static List<String> pfad(String s)
   {
     List<String> l = new ArrayList<>();
-    if (s == null || s.startsWith("["))
+    if (s == null || s.startsWith("[") || s.equalsIgnoreCase("Keine"))
       return l;
     for (String x : s.split(":"))
       if (!x.isBlank())
@@ -302,7 +328,7 @@ public final class Qif
   }
 
   /** Uebertraegt IBAN, Mandat usw. aus dem Text in eigene Felder. Was nicht passt, bleibt im Text. */
-  private static void zerlegen(Satz s, String text)
+  static void zerlegen(Satz s, String text)
   {
     Matcher m = KENNUNG.matcher(text);
     if (!m.find())

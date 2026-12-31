@@ -1,8 +1,6 @@
 /* Hibiscus Haushalt - Copyright (c) 2026 stefaktiv - GPL-2.0-or-later */
 package de.stefaktiv.hibiscus.haushalt.rechnung;
 
-import java.io.ByteArrayInputStream;
-import java.io.IOException;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -10,17 +8,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
-
-import javax.xml.parsers.DocumentBuilderFactory;
-
-import org.w3c.dom.Element;
-import org.w3c.dom.Node;
-import org.w3c.dom.NodeList;
 
 import de.stefaktiv.hibiscus.haushalt.daten.Stand;
 import de.stefaktiv.hibiscus.haushalt.daten.Tarif;
@@ -30,8 +19,6 @@ import de.willuhn.util.ApplicationException;
 /** Liest den Excel-Export eines Zaehlers aus WISO Mein Geld ("Wohnnebenkosten"). */
 public final class Wiso
 {
-  private static final int MAX_BYTES = 50 * 1024 * 1024;
-  private static final LocalDate TAG_NULL = LocalDate.of(1899, 12, 30);
   /** Hinter "gas" und "wasser" duerfen nur Woerter stehen, die nicht nach einer Strasse aussehen. */
   private static final Map<Zaehlerart, Pattern> ARTEN = new HashMap<>();
   static
@@ -80,7 +67,7 @@ public final class Wiso
     List<Map<Integer, String>> zeilen;
     try
     {
-      zeilen = tabelle(datei);
+      zeilen = Tabelle.excel(datei);
     }
     catch (Exception e)
     {
@@ -109,7 +96,7 @@ public final class Wiso
           w.name = z.values().iterator().next().replaceAll("\\s+", " ");
         continue;
       }
-      LocalDate datum = datum(feld(z, kopf, "datum"));
+      LocalDate datum = Tabelle.datum(feld(z, kopf, "datum"));
       if (datum == null)
         continue; // Ueberschrift oder Leerzeile
       try
@@ -146,9 +133,9 @@ public final class Wiso
   {
     Ablesung a = new Ablesung();
     a.datum = datum;
-    a.stand = zahl(feld(z, kopf, "zaehlerstand"));
+    a.stand = Tabelle.zahl(feld(z, kopf, "zaehlerstand"));
     String v = feld(z, kopf, "verbrauch");
-    a.verbrauch = v.isEmpty() ? null : (Double) zahl(v);
+    a.verbrauch = v.isEmpty() ? null : (Double) Tabelle.zahl(v);
     List<String> notiz = new ArrayList<>();
     if (feld(z, kopf, "versorgerablese").equalsIgnoreCase("ja"))
       notiz.add("Versorgerablesung");
@@ -164,17 +151,17 @@ public final class Wiso
   {
     Tarif t = new Tarif();
     t.ab = datum;
-    t.arbeitspreis = zahl(feld(z, kopf, "preis pro einheit"));
-    t.grundpreis = zahl(feld(z, kopf, "preis pro jahr"));
-    t.abschlag = zahl(feld(z, kopf, "abschlag pro monat"));
-    double faktor = zahl(feld(z, kopf, "faktor"));
+    t.arbeitspreis = Tabelle.zahl(feld(z, kopf, "preis pro einheit"));
+    t.grundpreis = Tabelle.zahl(feld(z, kopf, "preis pro jahr"));
+    t.abschlag = Tabelle.zahl(feld(z, kopf, "abschlag pro monat"));
+    double faktor = Tabelle.zahl(feld(z, kopf, "faktor"));
     // Faktor 1 heisst in WISO "keine Umrechnung"
     if (faktor > 0 && faktor != 1)
     {
       t.brennwert = faktor;
       t.zustandszahl = 1;
     }
-    steuer |= zahl(feld(z, kopf, "mwst")) != 0;
+    steuer |= Tabelle.zahl(feld(z, kopf, "mwst")) != 0;
     if (tarife.stream().noneMatch(x -> x.ab.equals(datum)))
       tarife.add(t);
   }
@@ -252,114 +239,5 @@ public final class Wiso
   {
     Integer i = kopf.get(name);
     return i == null || z.get(i) == null ? "" : z.get(i);
-  }
-
-  /** Excel speichert Zahlen mit Punkt. Als Text gespeicherte Zahlen sind deutsch geschrieben. */
-  private static double zahl(String s)
-  {
-    if (s.isEmpty())
-      return 0;
-    return s.matches("-?[0-9]*\\.?[0-9]+([eE][-+]?[0-9]+)?") ? Double.parseDouble(s) : Csv.zahl(s);
-  }
-
-  private static LocalDate datum(String s)
-  {
-    try
-    {
-      if (s.matches("\\d+(\\.\\d+)?"))
-        return TAG_NULL.plusDays((long) Double.parseDouble(s));
-      return Csv.datum(s);
-    }
-    catch (RuntimeException e)
-    {
-      return null;
-    }
-  }
-
-  // ---------------------------------------------------------------- Excel
-
-  /** Erstes Tabellenblatt: je Zeile Spaltennummer und Inhalt, ohne leere Zellen. */
-  private static List<Map<Integer, String>> tabelle(byte[] datei) throws Exception
-  {
-    Map<String, byte[]> teile = new TreeMap<>();
-    long summe = 0;
-    try (ZipInputStream in = new ZipInputStream(new ByteArrayInputStream(datei)))
-    {
-      for (ZipEntry e = in.getNextEntry(); e != null; e = in.getNextEntry())
-      {
-        if (!e.getName().equals("xl/sharedStrings.xml") && !e.getName().matches("xl/worksheets/[^/]+\\.xml"))
-          continue;
-        byte[] b = in.readNBytes(MAX_BYTES);
-        summe += b.length;
-        if (summe >= MAX_BYTES)
-          throw new IOException("Die Datei ist zu groß.");
-        teile.put(e.getName(), b);
-      }
-    }
-    List<String> texte = new ArrayList<>();
-    byte[] shared = teile.remove("xl/sharedStrings.xml");
-    if (shared != null)
-      for (Element si : elemente(xml(shared), "si"))
-        texte.add(text(si));
-    if (teile.isEmpty())
-      throw new IOException("Sie enthält kein Tabellenblatt.");
-
-    List<Map<Integer, String>> l = new ArrayList<>();
-    for (Element row : elemente(xml(teile.values().iterator().next()), "row"))
-    {
-      Map<Integer, String> z = new TreeMap<>();
-      int spalte = 0;
-      for (Element c : elemente(row, "c"))
-      {
-        String r = c.getAttribute("r").replaceAll("[^A-Z]", "");
-        if (!r.isEmpty())
-        {
-          spalte = 0;
-          for (char x : r.toCharArray())
-            spalte = spalte * 26 + x - 'A' + 1;
-        }
-        else
-          spalte++;
-        List<Element> v = elemente(c, "v");
-        String s = "inlineStr".equals(c.getAttribute("t")) ? text(c) : v.isEmpty() ? "" : v.get(0).getTextContent();
-        if ("s".equals(c.getAttribute("t")) && !s.isEmpty())
-          s = texte.get(Integer.parseInt(s.trim()));
-        if (!s.isBlank())
-          z.put(spalte, s.trim());
-      }
-      l.add(z);
-    }
-    return l;
-  }
-
-  private static Element xml(byte[] b) throws Exception
-  {
-    DocumentBuilderFactory f = DocumentBuilderFactory.newInstance();
-    f.setNamespaceAware(true);
-    // Keine externen Inhalte nachladen
-    f.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
-    return f.newDocumentBuilder().parse(new ByteArrayInputStream(b)).getDocumentElement();
-  }
-
-  private static List<Element> elemente(Element e, String name)
-  {
-    List<Element> l = new ArrayList<>();
-    NodeList n = e.getElementsByTagNameNS("*", name);
-    for (int i = 0; i < n.getLength(); ++i)
-      l.add((Element) n.item(i));
-    return l;
-  }
-
-  /** Text ohne Lautschrift-Angaben (rPh). */
-  private static String text(Element e)
-  {
-    StringBuilder sb = new StringBuilder();
-    for (Element t : elemente(e, "t"))
-    {
-      Node p = t.getParentNode();
-      if (!"rPh".equals(p.getLocalName()))
-        sb.append(t.getTextContent());
-    }
-    return sb.toString();
   }
 }
