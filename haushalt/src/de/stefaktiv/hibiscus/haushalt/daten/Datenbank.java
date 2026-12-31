@@ -30,7 +30,7 @@ import de.willuhn.util.ApplicationException;
 
 /**
  * Zugriff auf die eigenen Tabellen. Sie liegen in der Datenbank von Hibiscus (H2 oder MariaDB)
- * und beginnen alle mit "haushalt_". Tabellen von Hibiscus werden nie veraendert.
+ * und beginnen alle mit "haushalt_". Tabellen von Hibiscus werden hier nur gelesen.
  */
 public final class Datenbank
 {
@@ -475,6 +475,31 @@ public final class Datenbank
     l.removeIf(b -> b == null);
     for (Buchung b : l)
       kennungen(b);
+    return l;
+  }
+
+  /** Alle gebuchten Umsaetze eines Kontos fuer den Abgleich mit WISO. */
+  public static List<Buchung> umsaetze(int kontoId) throws ApplicationException
+  {
+    List<Buchung> l = liste("SELECT id,datum,valuta,betrag,saldo,empfaenger_name,empfaenger_name2,empfaenger_konto,zweck,zweck2,zweck3,flags,"
+        + "endtoendid,umsatztyp_id FROM umsatz WHERE konto_id=? ORDER BY datum,id", rs -> {
+          if ((rs.getInt("flags") & Umsatz.FLAG_NOTBOOKED) != 0)
+            return null;
+          Buchung b = new Buchung();
+          b.id = rs.getInt("id");
+          b.kontoId = kontoId;
+          b.datum = rs.getDate("datum").toLocalDate();
+          b.valuta = rs.getDate("valuta").toLocalDate();
+          b.betrag = rs.getDouble("betrag");
+          b.saldo = rs.getDouble("saldo");
+          b.name = (leer(rs.getString("empfaenger_name")) + " " + leer(rs.getString("empfaenger_name2"))).trim();
+          b.iban = rs.getString("empfaenger_konto");
+          b.zweck = leer(rs.getString("zweck")) + leer(rs.getString("zweck2")) + leer(rs.getString("zweck3"));
+          b.referenz = rs.getString("endtoendid");
+          b.kategorieFest = rs.getString("umsatztyp_id") != null;
+          return b;
+        }, kontoId);
+    l.removeIf(b -> b == null);
     return l;
   }
 

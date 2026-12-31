@@ -1,7 +1,7 @@
-# Hibiscus Haushalt 0.3.0
+# Hibiscus Haushalt 0.4.0
 
 Plugin für Jameica/Hibiscus mit drei Teilen: regelmäßige Zahlungen, Budgets und Zählerstände (Strom, Einspeisung,
-Wasser, Gas und andere).
+Wasser, Gas und andere). Umsätze und Zählerstände aus WISO Mein Geld lassen sich übernehmen.
 Lizenz: GPL-2.0-or-later, Copyright (c) 2026 stefaktiv.
 
 ## Installieren
@@ -14,7 +14,7 @@ Eine ältere Version des Plugins ersetzt du genauso. Deine Daten bleiben erhalte
 
 Beim ersten Start legt das Plugin eigene Tabellen in der Hibiscus-Datenbank an. Ihre Namen beginnen mit `haushalt_`. Der
 Datenbank-Benutzer braucht dafür die Rechte CREATE und REFERENCES, auch beim Wechsel von einer älteren Version.
-Die Tabellen von Hibiscus werden nur gelesen und nie verändert.
+In die Tabellen von Hibiscus schreibt das Plugin nur, wenn du Umsätze aus WISO übernimmst.
 
 ## Regelmäßige Zahlungen
 
@@ -61,7 +61,26 @@ Anfangsstand des neuen mit dem Häkchen „Neuer Zähler“.
 **CSV-Datei:** Zwei Spalten genügen, zum Beispiel `01.02.2025;12345,6`. Mit Kopfzeile erkennt das Plugin die Spalten
 „Datum“, „Stand“ oder „Zählerstand“ und „Notiz“. Es liest immer nur in den geöffneten Zähler ein.
 
-## Aus WISO Mein Geld übernehmen
+## Umsätze aus WISO Mein Geld übernehmen
+
+1. Datenbank sichern und in Hibiscus die Umsätze aller Konten abrufen.
+2. In WISO unter „Buchungen > Aktionen > Export“ jedes Konto einzeln als **QIF-Datei** speichern. Nur dieses Format enthält
+   den vollen Pfad der Kategorie.
+3. „Haushalt > Umsätze aus WISO“ öffnen, Konto und Datei wählen und auf „Prüfen“ klicken. Dabei wird noch nichts geändert.
+4. Das Ergebnis ansehen und „Übernehmen“ wählen. Es wird alles gespeichert oder nichts.
+
+- In Hibiscus muss vorher nichts gelöscht werden. Eingefügt wird nur, was fehlt. Vorhandene Umsätze bleiben und bekommen die
+  Kategorie aus WISO, wenn ihnen noch keine fest zugeordnet ist. Dieselbe Datei kann man gefahrlos noch einmal einlesen.
+- Fehlende Buchungen der letzten 90 Tage vor dem letzten Abruf fügt das Plugin nicht ein, weil die Bank sie noch liefern kann.
+  Hol sie dir von dort: beim Konto mit der rechten Maustaste „Erweitert > Saldo und Datum zurücksetzen“, dann neu abrufen.
+  Liefert die Bank weniger, lässt sich der Tag unter „Fehlende einfügen bis“ ändern.
+- Fehlende Kategorien legt das Plugin samt Oberkategorien an. Regeln aus WISO stehen nicht in der Datei.
+- IBAN, BIC, Gläubiger-ID, Mandat und Referenz kommen aus dem Text in die passenden Felder von Hibiscus.
+- Aus einer aufgeteilten Buchung wird je Teil ein Umsatz mit einer Notiz, weil Hibiscus je Umsatz nur eine Kategorie kennt.
+- Der Kontostand fehlt in der Datei. Das Plugin rechnet ihn vom Kontostand der Bank rückwärts und meldet, wo er nicht passt.
+- WISO kennt nur ein Datum. Es gilt in Hibiscus für Buchungstag und Wertstellung.
+
+## Zählerstände aus WISO Mein Geld übernehmen
 
 1. In WISO jeden Zähler als Excel-Datei exportieren.
 2. „Zähler und Verbrauch > Aus WISO übernehmen“ wählen. Du kannst mehrere Dateien auf einmal markieren.

@@ -15,4 +15,10 @@ public class Buchung
   public String zweck;
   public String glaeubiger;
   public String mandat;
+  // Nur beim Abgleich mit WISO gefuellt
+  public LocalDate valuta;
+  public double saldo;
+  public String referenz;
+  /** true, wenn die Kategorie nicht nur ueber eine Regel zugeordnet ist. */
+  public boolean kategorieFest;
 }

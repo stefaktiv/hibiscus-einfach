@@ -2,7 +2,7 @@
 <plugin xmlns="http://www.willuhn.de/schema/jameica-plugin"
         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
         xsi:schemaLocation="http://www.willuhn.de/schema/jameica-plugin https://www.willuhn.de/schema/jameica-plugin-1.5.xsd"
-        name="hibiscus.haushalt" version="0.3.0" class="de.stefaktiv.hibiscus.haushalt.HaushaltPlugin">
+        name="hibiscus.haushalt" version="0.4.0" class="de.stefaktiv.hibiscus.haushalt.HaushaltPlugin">
 
   <description>Haushalt für Hibiscus: Regelmäßige Zahlungen, Budgets und Zählerstände</description>
   <license>GPL-2.0-or-later - http://www.gnu.org/licenses/old-licenses/gpl-2.0.html</license>
@@ -26,6 +26,7 @@
       <item id="hibiscus.haushalt.navi.budgets" name="Budgets" icon-close="x-office-spreadsheet.png" action="de.stefaktiv.hibiscus.haushalt.gui.BudgetsOeffnen" />
       <item id="hibiscus.haushalt.navi.zaehler" name="Zähler und Verbrauch" icon-close="office-chart-area.png" action="de.stefaktiv.hibiscus.haushalt.gui.ZaehlerListeOeffnen" />
       <item id="hibiscus.haushalt.navi.erfassen" name="Zählerstände erfassen" icon-close="document-new.png" action="de.stefaktiv.hibiscus.haushalt.gui.StaendeErfassenOeffnen" />
+      <item id="hibiscus.haushalt.navi.wiso" name="Umsätze aus WISO" icon-close="document-open.png" action="de.stefaktiv.hibiscus.haushalt.gui.WisoUmsaetzeOeffnen" />
     </item>
   </navigation>
 </plugin>

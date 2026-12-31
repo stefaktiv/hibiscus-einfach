@@ -1,0 +1,295 @@
+/* Hibiscus Haushalt - Copyright (c) 2026 stefaktiv - GPL-2.0-or-later */
+package de.stefaktiv.hibiscus.haushalt.gui;
+
+import java.io.File;
+import java.nio.file.Files;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+
+import de.stefaktiv.hibiscus.haushalt.daten.Buchung;
+import de.stefaktiv.hibiscus.haushalt.daten.Datenbank;
+import de.stefaktiv.hibiscus.haushalt.daten.WisoUebernahme;
+import de.stefaktiv.hibiscus.haushalt.rechnung.Csv;
+import de.stefaktiv.hibiscus.haushalt.rechnung.Qif;
+import de.stefaktiv.hibiscus.haushalt.rechnung.WisoAbgleich;
+import de.stefaktiv.hibiscus.haushalt.rechnung.WisoAbgleich.Status;
+import de.willuhn.jameica.gui.AbstractView;
+import de.willuhn.jameica.gui.GUI;
+import de.willuhn.jameica.gui.formatter.DateFormatter;
+import de.willuhn.jameica.gui.input.DateInput;
+import de.willuhn.jameica.gui.input.FileInput;
+import de.willuhn.jameica.gui.input.SelectInput;
+import de.willuhn.jameica.gui.parts.ButtonArea;
+import de.willuhn.jameica.gui.parts.Column;
+import de.willuhn.jameica.gui.parts.TablePart;
+import de.willuhn.jameica.gui.util.Color;
+import de.willuhn.jameica.gui.util.LabelGroup;
+import de.willuhn.jameica.hbci.gui.filter.KontoFilter;
+import de.willuhn.jameica.hbci.gui.input.KontoInput;
+import de.willuhn.jameica.hbci.rmi.Konto;
+import de.willuhn.jameica.system.Application;
+import de.willuhn.jameica.system.BackgroundTask;
+import de.willuhn.util.ApplicationException;
+import de.willuhn.util.ProgressMonitor;
+
+/** Uebernimmt die Umsaetze eines Kontos aus der QIF-Datei von WISO Mein Geld. */
+public class WisoUmsaetze extends AbstractView
+{
+  /** So viele Tage liefern Banken ueblicherweise beim Abruf. */
+  private static final int BANKTAGE = 90;
+  private static final int ZEILEN = 500;
+
+  /** Eingaben und Ergebnis der Pruefung. */
+  static class Stand
+  {
+    Konto konto;
+    String datei;
+    /** Eingabe des Benutzers oder null. */
+    LocalDate wunsch;
+    LocalDate bis;
+    WisoAbgleich abgleich;
+    int kategorien;
+    Status zeigen;
+
+    void pruefen() throws Exception
+    {
+      File f = new File(datei);
+      if (!f.isFile())
+        throw new ApplicationException("Die Datei gibt es nicht: " + datei);
+      List<Qif.Satz> saetze = Qif.lesen(Csv.text(Files.readAllBytes(f.toPath())));
+      List<Buchung> umsaetze = Datenbank.umsaetze(Integer.parseInt(konto.getID()));
+      bis = wunsch != null ? wunsch : grenze(saetze);
+      abgleich = new WisoAbgleich(saetze, umsaetze, bis);
+      kategorien = WisoUebernahme.neueKategorien(abgleich);
+    }
+
+    /** Was die Bank noch liefern kann, soll auch von dort kommen. Sonst wird es beim Abruf doppelt. */
+    private LocalDate grenze(List<Qif.Satz> saetze) throws Exception
+    {
+      if (offline())
+        return saetze.get(saetze.size() - 1).datum;
+      Date d = konto.getSaldoDatum();
+      LocalDate abruf = d == null ? LocalDate.now() : new Date(d.getTime()).toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
+      return abruf.minusDays(BANKTAGE);
+    }
+
+    boolean offline() throws Exception
+    {
+      return konto.hasFlag(Konto.FLAG_OFFLINE) || konto.hasFlag(Konto.FLAG_DISABLED);
+    }
+  }
+
+  /** Eine Zeile der Vorschau. */
+  public static class Zeile
+  {
+    private final WisoAbgleich.Eintrag e;
+
+    Zeile(WisoAbgleich.Eintrag e)
+    {
+      this.e = e;
+    }
+
+    public Date getDatum()
+    {
+      return Hilfe.date(e.satz.datum);
+    }
+
+    public String getName()
+    {
+      return e.satz.name;
+    }
+
+    public String getZweck()
+    {
+      return e.satz.zweck;
+    }
+
+    public String getKategorie()
+    {
+      return e.satz.teile.isEmpty() ? String.join(" > ", e.satz.kategorie) : "aufgeteilt in " + e.satz.teile.size() + " Teile";
+    }
+
+    public Double getBetrag()
+    {
+      return e.satz.cent / 100.0;
+    }
+
+    public String getStatus()
+    {
+      return e.status.toString();
+    }
+  }
+
+  private KontoInput konto;
+  private FileInput datei;
+  private DateInput bis;
+
+  @Override
+  public void bind() throws Exception
+  {
+    GUI.getView().setTitle("Umsätze aus WISO Mein Geld übernehmen");
+    Stand s = getCurrentObject() instanceof Stand ? (Stand) getCurrentObject() : new Stand();
+
+    LabelGroup g = new LabelGroup(getParent(), "Datei auswählen");
+    g.addText("In WISO unter „Buchungen > Aktionen > Export“ das Format „QIF-Datei“ wählen, für jedes Konto einzeln. "
+        + "Vorher die Umsätze in Hibiscus abrufen und die Datenbank sichern. In Hibiscus muss nichts gelöscht werden: "
+        + "Eingefügt wird nur, was fehlt.", true);
+    konto = new KontoInput(s.konto, KontoFilter.ALL);
+    konto.setSupportGroups(false);
+    datei = new FileInput(s.datei, false, new String[] { "*.qif;*.QIF", "*.*" });
+    bis = new DateInput(Hilfe.date(s.wunsch));
+    bis.setComment("leer = automatisch");
+    g.addLabelPair("Konto in Hibiscus", konto);
+    g.addLabelPair("QIF-Datei", datei);
+    g.addLabelPair("Fehlende einfügen bis", bis);
+
+    if (s.abgleich != null)
+      ergebnis(s);
+
+    ButtonArea b = new ButtonArea();
+    b.addButton("Prüfen", x -> Hilfe.ausfuehren(this::pruefen), null, s.abgleich == null, "view-refresh.png");
+    if (s.abgleich != null && s.abgleich.anzahl(Status.NEU) + s.abgleich.anzahl(Status.KATEGORIE) > 0)
+      b.addButton("Übernehmen", x -> Hilfe.ausfuehren(() -> uebernehmen(s)), null, true, "document-save.png");
+    b.paint(getParent());
+  }
+
+  private void pruefen() throws Exception
+  {
+    Stand s = new Stand();
+    s.konto = (Konto) konto.getValue();
+    s.datei = Hilfe.text(datei);
+    if (s.konto == null)
+      throw new ApplicationException("Bitte das Konto auswählen, zu dem die Datei gehört.");
+    if (s.datei == null)
+      throw new ApplicationException("Bitte die QIF-Datei auswählen.");
+    s.wunsch = bis.getValue() == null ? null : Hilfe.datum(bis);
+    s.pruefen();
+    GUI.startView(WisoUmsaetze.class, s);
+  }
+
+  private void ergebnis(Stand s) throws Exception
+  {
+    WisoAbgleich a = s.abgleich;
+    List<WisoAbgleich.Eintrag> l = a.eintraege;
+    LabelGroup g = new LabelGroup(getParent(), "Ergebnis der Prüfung");
+    g.addText(l.size() + " Buchungen vom " + l.get(0).satz.datum.format(Hilfe.DATUM) + " bis "
+        + l.get(l.size() - 1).satz.datum.format(Hilfe.DATUM) + ". " + zahlen(a) + ", neue Kategorien: " + s.kategorien + ".", true);
+    if (a.anzahl(Status.NEU) > 0)
+      g.addText("Kontostand vor der ersten Buchung: " + Hilfe.euro(a.anfang) + ". " + (a.geprueft
+          ? "Gerechnet vom Kontostand der Bank rückwärts. Er muss mit WISO übereinstimmen, sonst fehlt etwas oder ist doppelt."
+          : "In diesem Konto gibt es keinen Kontostand der Bank. Das Plugin rechnet deshalb ab 0 Euro."), true);
+    if (a.anzahl(Status.SPAETER) > 0)
+      g.addText("Nach dem " + s.bis.format(Hilfe.DATUM) + " fehlen Buchungen in Hibiscus: " + a.anzahl(Status.SPAETER) + ". Sie bleiben weg, "
+          + "weil die Bank sie noch liefern kann und sie dann doppelt wären. Rufe zuerst die Umsätze ab und prüfe noch einmal.", true, Color.ERROR);
+    if (a.anzahl(Status.UNSICHER) > 0)
+      g.addText("Bei „vermutlich vorhanden“ stimmen Betrag und ungefähr der Tag, aber nicht der Name. Diese Buchungen werden nicht eingefügt.",
+          true);
+    if (!a.brueche.isEmpty())
+    {
+      StringBuilder sb = new StringBuilder("Der Kontostand der Bank passt an " + a.brueche.size() + (a.brueche.size() == 1 ? " Stelle" : " Stellen")
+          + " nicht zu den Umsätzen. Dort fehlt etwas oder ist doppelt: ");
+      for (int i = 0; i < Math.min(3, a.brueche.size()); ++i)
+        sb.append(i > 0 ? ", " : "").append("vor dem ").append(a.brueche.get(i).datum.format(Hilfe.DATUM)).append(" (")
+            .append(Hilfe.euro(a.brueche.get(i).differenz)).append(")");
+      g.addText(sb.append(a.brueche.size() > 3 ? " und weitere." : ".").toString(), true, Color.ERROR);
+    }
+
+    if (s.zeigen == null)
+      for (Status x : new Status[] { Status.SPAETER, Status.UNSICHER, Status.NEU, Status.KATEGORIE, Status.DA })
+        if (s.zeigen == null && a.anzahl(x) > 0)
+          s.zeigen = x;
+    List<Status> wahl = new ArrayList<>();
+    for (Status x : Status.values())
+      if (a.anzahl(x) > 0)
+        wahl.add(x);
+    SelectInput zeigen = new SelectInput(wahl, s.zeigen);
+    zeigen.addListener(e -> {
+      if (zeigen.getValue() != null && zeigen.getValue() != s.zeigen)
+      {
+        s.zeigen = (Status) zeigen.getValue();
+        GUI.startView(WisoUmsaetze.class, s);
+      }
+    });
+    if (a.anzahl(s.zeigen) > ZEILEN)
+      zeigen.setComment("Die Liste zeigt die neuesten " + ZEILEN + ".");
+    g.addLabelPair("Anzeigen", zeigen);
+
+    List<Zeile> zeilen = new ArrayList<>();
+    for (int i = l.size() - 1; i >= 0 && zeilen.size() < ZEILEN; --i)
+      if (l.get(i).status == s.zeigen)
+        zeilen.add(new Zeile(l.get(i)));
+    TablePart t = new TablePart(zeilen, null);
+    t.addColumn("Datum", "datum", new DateFormatter());
+    t.addColumn("Name", "name");
+    t.addColumn("Verwendungszweck", "zweck");
+    t.addColumn("Kategorie", "kategorie");
+    t.addColumn("Betrag", "betrag", Hilfe.EURO, false, Column.ALIGN_RIGHT);
+    t.addColumn("Status", "status");
+    t.paint(getParent());
+  }
+
+  private static String zahlen(WisoAbgleich a)
+  {
+    List<String> l = new ArrayList<>();
+    for (Status x : Status.values())
+      if (a.anzahl(x) > 0)
+        l.add(x + ": " + a.anzahl(x));
+    String t = String.join(", ", l);
+    return Character.toUpperCase(t.charAt(0)) + t.substring(1);
+  }
+
+  private static void uebernehmen(Stand s) throws Exception
+  {
+    long neu = s.abgleich.anzahl(Status.NEU);
+    long ergaenzt = s.abgleich.anzahl(Status.KATEGORIE);
+    if (!Hilfe.fragen("Konto: " + s.konto.getLongName() + "\n\n" + neu + " Buchungen einfügen und bei " + ergaenzt
+        + " vorhandenen die Kategorie ergänzen. Das lässt sich nur mit einer Sicherung der Datenbank rückgängig machen.\n\nÜbernehmen?"))
+      return;
+    // Inzwischen koennen Umsaetze abgerufen worden sein
+    s.pruefen();
+    if (s.abgleich.anzahl(Status.NEU) != neu || s.abgleich.anzahl(Status.KATEGORIE) != ergaenzt)
+    {
+      GUI.startView(WisoUmsaetze.class, s);
+      throw new ApplicationException("Die Umsätze haben sich inzwischen geändert. Bitte die Prüfung noch einmal ansehen.");
+    }
+    GUI.startView(WisoUmsaetze.class, null);
+    Application.getController().start(new BackgroundTask()
+    {
+      @Override
+      public void run(ProgressMonitor m) throws ApplicationException
+      {
+        m.setStatusText("Umsätze aus WISO werden übernommen");
+        String text;
+        try
+        {
+          text = WisoUebernahme.ausfuehren(s.konto, s.abgleich, m);
+        }
+        catch (ApplicationException e)
+        {
+          m.setStatus(ProgressMonitor.STATUS_ERROR);
+          m.setStatusText(e.getMessage());
+          throw e;
+        }
+        m.setPercentComplete(100);
+        m.setStatus(ProgressMonitor.STATUS_DONE);
+        m.setStatusText(text);
+        Hilfe.meldung(text);
+      }
+
+      @Override
+      public void interrupt()
+      {
+        // Die Uebernahme laeuft in einer Transaktion und wird nicht unterbrochen
+      }
+
+      @Override
+      public boolean isInterrupted()
+      {
+        return false;
+      }
+    });
+  }
+}
