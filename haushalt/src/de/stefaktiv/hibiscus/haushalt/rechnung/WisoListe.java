@@ -254,10 +254,22 @@ public final class WisoListe
       rest -= b.satz.cent;
       // Teilbetraege koennen sich zwischendurch aufheben, deshalb bis zur letzten Zeile ohne Kontostand
       boolean weiter = a.stand != null && i + 1 < l.size() && l.get(i + 1).stand == null && l.get(i + 1).satz.datum.equals(a.satz.datum);
-      if (rest == 0 && !weiter && (i > ab + 1 || a.geteilt()))
+      if (rest == 0 && !weiter && (i > ab + 1 || a.geteilt() || einzigerTeil(a, b)))
         return i + 1;
     }
     return bis;
+  }
+
+  /**
+   * true, wenn b der einzige Teil von a ist, obwohl a nicht "Splitbuchung" heisst. Eine zweite Buchung ueber denselben Betrag
+   * haette einen eigenen Kontostand.
+   */
+  private static boolean einzigerTeil(Roh a, Roh b)
+  {
+    if (a.stand == null || a.satz.cent == 0 || a.satz.cent != b.satz.cent)
+      return false;
+    // Auch eine vorgemerkte Buchung hat keinen Kontostand, aber einen anderen Partner oder eigene Angaben
+    return b.stand != null || b.satz.name.isEmpty() || b.satz.name.equals(a.satz.name) || (b.satz.iban == null && b.satz.art == null);
   }
 
   /** Macht aus den Zeilen eine Buchung mit Teilen. Die Gesamtbuchung kann als eigene Zeile dabei sein. */
@@ -269,6 +281,9 @@ public final class WisoListe
       for (Roh r : zeilen)
         if (ganz == null && r.satz.cent * 2 == summe)
           ganz = r;
+    if (ganz == null && zeilen.size() == 2 && einzigerTeil(zeilen.get(0), zeilen.get(1))
+        && (zeilen.get(1).stand == null || !zeilen.get(0).id.equals(zeilen.get(1).id)))
+      ganz = zeilen.get(0);
     // Zeilen ohne Nummer gehoeren nur dazu, wenn die Summe stimmt
     if (ganz == null && zeilen.stream().anyMatch(r -> r.id.isEmpty()))
       throw nichtVerstanden(zeilen.get(0));
@@ -281,6 +296,21 @@ public final class WisoListe
     for (Roh r : zeilen)
       if (r != ganz)
         teile.add(r.satz);
+    if (ganz != null && teile.size() == 1 && teile.get(0).cent == ganz.satz.cent)
+    {
+      // Nichts aufzuteilen: eine Buchung mit der Kategorie des Teils
+      Qif.Satz t = teile.get(0);
+      e.satz = ganz.satz;
+      if (!t.kategorie.isEmpty() || ganz.geteilt())
+        e.satz.kategorie = t.kategorie;
+      if (e.satz.name.isEmpty())
+        e.satz.name = t.name;
+      if (e.satz.zweck.isEmpty())
+        e.satz.zweck = t.zweck;
+      if (e.satz.notiz == null)
+        e.satz.notiz = t.notiz;
+      return e;
+    }
     e.satz = Qif.aufgeteilt(vorn.satz, ganz != null ? ganz.satz.cent : summe, teile);
     return e;
   }

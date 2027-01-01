@@ -62,6 +62,17 @@ public class WisoTest
     listeFehler("Summe der Teile falsch", KOPF + zwei.replace("-60,00", "-61,00"), "aufgeteilte Buchung in Zeile 3 ist nicht vollständig");
     k = eins(vor + x("02.02.2020", "02.02.2020", "Markt", "Splitbuchung", "-50,00", "30,00", "Giro", "2", "Splitbuchung") + x("02.02.2020", "02.02.2020", "Markt", "Seife", "-20,00", "", "Giro", "3", "Haus - Seife") + x("02.02.2020", "02.02.2020", "Markt", "Brot", "-30,00", "", "Giro", "4", "Haus - Brot") + nach, leer);
     gleich("Teilnotiz", "Teil 1 von 2 einer aufgeteilten Buchung über -50,00 €", k.saetze.get(1).teile.get(0).notiz);
+    // Eine Aufteilung mit nur einem Teil ueber den vollen Betrag ist eine Buchung, egal wie die Gesamtbuchung heisst
+    for (String kat : new String[] { "Splitbuchung", "Keine", "Haus" })
+    {
+      k = eins(vor + x("02.02.2020", "02.02.2020", "Auto AG", kat, "-50,00", "30,00", "Giro", "2", kat) + "02.02.2020;Auto AG;;Kfz;-50,00;;Giro;;3;02.02.2020;;;;;;Haus - Kfz\n" + nach, leer);
+      gleich("nur ein Teil, " + kat, "3 -5000 [Haus, Kfz] 0 0 0", k.saetze.size() + " " + k.saetze.get(1).cent + " " + k.saetze.get(1).kategorie + " " + k.saetze.get(1).teile.size() + " " + k.anfang + " " + k.spruenge.size());
+    }
+    // Zwei echte Buchungen ueber denselben Betrag bleiben zwei
+    k = eins(vor + x("02.02.2020", "02.02.2020", "Auto AG", "Haus", "-25,00", "55,00", "Giro", "2", "Haus") + x("02.02.2020", "02.02.2020", "Auto AG", "Haus", "-25,00", "30,00", "Giro", "3", "Haus") + nach, leer);
+    gleich("zwei gleiche Buchungen", "4 0", k.saetze.size() + " " + k.anfang);
+    k = eins(vor + x("02.02.2020", "02.02.2020", "Auto AG", "Haus", "-25,00", "55,00", "Giro", "2", "Haus") + x("02.02.2020", "02.02.2020", "Andere AG", "Haus", "-25,00", "", "Giro", "3", "Haus"), leer);
+    gleich("vorgemerkt mit gleichem Betrag", 3, k.saetze.size());
     listeFehler("Teile fehlen", KOPF + vor + ganz + nach, "aufgeteilte Buchung in Zeile 3");
     listeFehler("Nummer doppelt", KOPF + vor + nach + vor, "aufgeteilte Buchung");
     k = eins(vor + x("02.02.2020", "02.02.2020", "Q", "Haus", "-5,00", "99,00", "Giro", "5", "Haus"), leer);
