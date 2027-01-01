@@ -64,8 +64,8 @@ public class WisoUmsaetze extends AbstractView
     WisoAbgleich abgleich;
     int kategorien;
     Status zeigen;
-    /** Statt der Liste die Tage um diese Stelle zeigen. */
-    WisoAbgleich.Bruch stelle;
+    /** Statt der Liste die Tage um diese Stelle zeigen: ein Bruch, ein Sprung oder null. */
+    Object stelle;
     /** Meldung, wenn die Pruefung nicht geklappt hat. */
     String fehler;
 
@@ -258,12 +258,18 @@ public class WisoUmsaetze extends AbstractView
       g.addText("Nur in WISO stehen Buchungen, die es nach dem Kontostand der Bank dort nicht gab: " + a.anzahl(Status.ZUVIEL)
           + ". Sie werden nicht eingefügt. Unter „Anzeigen“ kannst du sie ansehen.", true, Color.ERROR);
     for (int i = 0; i < Math.min(3, a.brueche.size()); ++i)
-      g.addText(bruch(a.brueche.get(i)), true, a.brueche.get(i).vorgezogen != null ? null : Color.ERROR);
+      g.addText(bruch(a.brueche.get(i)), true, geklaert(a.brueche.get(i)) ? null : Color.ERROR);
     if (a.brueche.size() > 3)
       g.addText("Der Kontostand der Bank passt an " + (a.brueche.size() - 3) + " weiteren Stellen nicht.", true, Color.ERROR);
 
-    if (s.zeigen == null && !a.brueche.isEmpty())
-      s.stelle = a.brueche.get(a.brueche.size() - 1);
+    if (s.zeigen == null)
+    {
+      // Zuerst die Stelle, die noch zu klaeren ist
+      if (!a.brueche.isEmpty())
+        s.stelle = a.brueche.get(a.brueche.size() - 1);
+      if (!s.spruenge.isEmpty() && (s.stelle == null || geklaert((WisoAbgleich.Bruch) s.stelle)))
+        s.stelle = s.spruenge.get(s.spruenge.size() - 1);
+    }
     if (s.zeigen == null)
       for (Status x : new Status[] { Status.ZUVIEL, Status.SPAETER, Status.UNSICHER, Status.NEU, Status.KATEGORIE, Status.AUFTEILEN, Status.DA })
         if (s.zeigen == null && a.anzahl(x) > 0)
@@ -271,6 +277,8 @@ public class WisoUmsaetze extends AbstractView
     List<Object> wahl = new ArrayList<>();
     for (int i = a.brueche.size() - 1; i >= 0 && wahl.size() < 20; --i)
       wahl.add(a.brueche.get(i));
+    for (int i = s.spruenge.size() - 1; i >= 0 && wahl.size() < 40; --i)
+      wahl.add(s.spruenge.get(i));
     for (Status x : Status.values())
       if (a.anzahl(x) > 0)
         wahl.add(x);
@@ -279,7 +287,7 @@ public class WisoUmsaetze extends AbstractView
       Object x = zeigen.getValue();
       if (x != null && x != (s.stelle != null ? s.stelle : s.zeigen))
       {
-        s.stelle = x instanceof WisoAbgleich.Bruch ? (WisoAbgleich.Bruch) x : null;
+        s.stelle = x instanceof Status ? null : x;
         if (s.stelle == null)
           s.zeigen = (Status) x;
         GUI.startView(WisoUmsaetze.class, s);
@@ -289,10 +297,17 @@ public class WisoUmsaetze extends AbstractView
       zeigen.setComment("Die Liste zeigt die neuesten " + ZEILEN + ".");
     g.addLabelPair("Anzeigen", zeigen);
 
+    if (s.stelle instanceof WisoListe.Sprung)
+    {
+      g.addText("Rot: Der Stand ändert sich um einen anderen Betrag, als gebucht ist. Dort fehlt eine Buchung oder der Betrag ist anders.", true,
+          Color.COMMENT);
+      luecke((WisoListe.Sprung) s.stelle);
+      return;
+    }
     if (s.stelle != null)
     {
       g.addText("Rot: Der Betrag entspricht genau der Abweichung. „Gerechnet“ ist der Stand am Tagesende nach den Umsätzen.", true, Color.COMMENT);
-      stelle(a.umgebung(s.stelle));
+      stelle(a.umgebung((WisoAbgleich.Bruch) s.stelle));
       return;
     }
     List<Zeile> zeilen = new ArrayList<>();
@@ -307,6 +322,79 @@ public class WisoUmsaetze extends AbstractView
     t.addColumn("Betrag", "betrag", Hilfe.EURO, false, Column.ALIGN_RIGHT);
     t.addColumn("Status", "status");
     t.paint(getParent());
+  }
+
+  private static boolean geklaert(WisoAbgleich.Bruch b)
+  {
+    return b.vorgezogen != null || !b.nachgeholt.isEmpty();
+  }
+
+  /** Tabelle mit den Buchungen um eine Stelle, an der in der Datei aus WISO etwas fehlt. */
+  private void luecke(WisoListe.Sprung x) throws Exception
+  {
+    List<Schritt> zeilen = new ArrayList<>();
+    Long vorher = null;
+    for (Qif.Satz z : x.umgebung)
+    {
+      zeilen.add(new Schritt(z, vorher));
+      if (z.stand != null)
+        vorher = z.stand;
+      else if (vorher != null)
+        vorher += z.cent;
+    }
+    TablePart t = new TablePart(zeilen, null);
+    t.addColumn("Wertstellung", "valuta", new DateFormatter());
+    t.addColumn("Gebucht", "datum", new DateFormatter());
+    t.addColumn("Name und Zweck", "text");
+    t.addColumn("Betrag", "betrag", Hilfe.EURO, false, Column.ALIGN_RIGHT);
+    t.addColumn("Stand WISO", "stand", Hilfe.EURO, false, Column.ALIGN_RIGHT);
+    t.addColumn("Nicht erklärt", "rest", Hilfe.EURO, false, Column.ALIGN_RIGHT);
+    t.setFormatter(i -> i.setForeground(((Schritt) i.getData()).getRest() != null ? Color.ERROR.getSWTColor() : null));
+    t.paint(getParent());
+  }
+
+  /** Zeile dieser Tabelle. */
+  public static class Schritt
+  {
+    private final Qif.Satz z;
+    private final Long vorher;
+
+    Schritt(Qif.Satz z, Long vorher)
+    {
+      this.z = z;
+      this.vorher = vorher;
+    }
+
+    public Date getValuta()
+    {
+      return Hilfe.date(z.valuta);
+    }
+
+    public Date getDatum()
+    {
+      return Hilfe.date(z.datum);
+    }
+
+    public String getText()
+    {
+      return (z.name + " " + z.zweck).trim();
+    }
+
+    public Double getBetrag()
+    {
+      return z.cent / 100.0;
+    }
+
+    public Double getStand()
+    {
+      return z.stand == null ? null : z.stand / 100.0;
+    }
+
+    /** Aenderung des Stands, die nicht zum Betrag passt, oder null. */
+    public Double getRest()
+    {
+      return z.stand == null || vorher == null || z.stand - vorher == z.cent ? null : (z.stand - vorher - z.cent) / 100.0;
+    }
   }
 
   /** Tabelle mit den Tagen um eine Stelle, an der der Kontostand nicht passt. */
@@ -381,6 +469,18 @@ public class WisoUmsaetze extends AbstractView
 
   private static String bruch(WisoAbgleich.Bruch b)
   {
+    if (!b.nachgeholt.isEmpty())
+    {
+      StringBuilder sb = new StringBuilder("Bis zum " + b.davor.format(Hilfe.DATUM) + " weicht der Stand in WISO um " + Hilfe.euro(Math.abs(b.differenz))
+          + " von der Bank ab, danach stimmen beide überein. Den Unterschied gleicht aus, was nur in WISO steht: ");
+      String komma = "";
+      for (WisoAbgleich.Eintrag e : b.nachgeholt)
+      {
+        sb.append(komma).append(e.satz.datum.format(Hilfe.DATUM)).append(" über ").append(Hilfe.euro(e.satz.cent / 100.0));
+        komma = ", ";
+      }
+      return sb.append(". Es wird deshalb eingefügt.").toString();
+    }
     if (b.vorgezogen != null)
       return "Der Kontostand der Bank vom " + b.davor.format(Hilfe.DATUM) + " weicht um " + Hilfe.euro(Math.abs(b.differenz)) + " ab. Der Umsatz vom " + b.vorgezogen.datum.format(Hilfe.DATUM) + " über " + Hilfe.euro(b.vorgezogen.betrag)
           + " hat genau diesen Betrag. Wahrscheinlich hat die Bank ihn dort schon eingerechnet und es fehlt nichts. "
@@ -410,7 +510,7 @@ public class WisoUmsaetze extends AbstractView
       double d = a.anfang - s.wisoAnfang / 100.0;
       fehler = Math.abs(d) >= 0.005;
       text += fehler ? "Laut WISO waren es " + Hilfe.euro(s.wisoAnfang / 100.0) + ". Es fehlt etwas oder ist doppelt, zusammen " + Hilfe.euro(d) + "."
-          : "Bank und WISO stimmen überein.";
+          : a.standAusWiso ? "Bank und WISO stimmen überein. Die Kontostände vor der Lücke kommen aus WISO." : "Bank und WISO stimmen überein.";
     }
     else
       text += "Gerechnet vom Kontostand der Bank rückwärts. Er muss mit WISO übereinstimmen, sonst fehlt etwas oder ist doppelt.";
@@ -420,8 +520,8 @@ public class WisoUmsaetze extends AbstractView
     for (int i = 0; i < Math.min(3, s.spruenge.size()); ++i)
     {
       WisoListe.Sprung x = s.spruenge.get(i);
-      g.addText("In WISO ändert sich der Kontostand zwischen dem " + x.von.format(Hilfe.DATUM) + " und dem " + x.bis.format(Hilfe.DATUM) + " um "
-          + Hilfe.euro(x.cent / 100.0) + ", ohne dass in der Datei eine Buchung dazu steht.", true, Color.ERROR);
+      g.addText("Lücke in der Datei: In WISO ändert sich der Kontostand zwischen dem " + x.von.format(Hilfe.DATUM) + " und dem " + x.bis.format(Hilfe.DATUM) + " um "
+          + Hilfe.euro(x.cent / 100.0) + " mehr, als die Buchungen in der Datei ergeben. Die Kontostände selbst können trotzdem stimmen.", true, Color.ERROR);
     }
     if (s.spruenge.size() > 3)
       g.addText("Solche Stellen gibt es noch " + (s.spruenge.size() - 3) + " weitere Male.", true, Color.ERROR);

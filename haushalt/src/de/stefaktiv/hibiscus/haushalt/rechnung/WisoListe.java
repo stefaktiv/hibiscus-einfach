@@ -2,6 +2,7 @@
 package de.stefaktiv.hibiscus.haushalt.rechnung;
 
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -37,11 +38,20 @@ public final class WisoListe
     public final LocalDate bis;
     public final long cent;
 
+    /** Buchungen davor und danach in der Reihenfolge aus WISO. */
+    public final List<Qif.Satz> umgebung = new ArrayList<>();
+
     Sprung(LocalDate von, LocalDate bis, long cent)
     {
       this.von = von;
       this.bis = bis;
       this.cent = cent;
+    }
+
+    @Override
+    public String toString()
+    {
+      return "Lücke in WISO um den " + bis.format(DateTimeFormatter.ofPattern("dd.MM.yyyy"));
     }
   }
 
@@ -289,15 +299,16 @@ public final class WisoListe
       Collections.reverse(x);
     // Stand vor der ersten Buchung, wie er sich aus jeder einzelnen Zeile ergibt
     List<Long> vor = new ArrayList<>();
-    List<Roh> mit = new ArrayList<>();
+    List<Integer> mit = new ArrayList<>();
     long summe = 0;
-    for (Roh r : x)
+    for (int i = 0; i < x.size(); ++i)
     {
+      Roh r = x.get(i);
       summe += r.satz.cent;
       if (r.stand == null)
         continue;
       vor.add(r.stand - summe);
-      mit.add(r);
+      mit.add(i);
     }
     if (vor.isEmpty())
       return;
@@ -314,7 +325,16 @@ public final class WisoListe
         if (stufe == null)
           k.anfang = vor.get(i);
         else if (!vor.get(i).equals(stufe))
-          k.spruenge.add(new Sprung(mit.get(ende).satz.valuta, mit.get(i).satz.valuta, vor.get(i) - stufe));
+        {
+          int a = mit.get(ende);
+          int b = mit.get(i);
+          Sprung s = new Sprung(x.get(a).satz.valuta, x.get(b).satz.valuta, vor.get(i) - stufe);
+          for (int n = Math.max(0, a - 8); n < Math.min(x.size(), b + 9); ++n)
+            s.umgebung.add(x.get(n).satz);
+          for (int n = 0; n < b; ++n)
+            x.get(n).satz.versatz -= s.cent;
+          k.spruenge.add(s);
+        }
         stufe = vor.get(i);
         ende = j - 1;
       }

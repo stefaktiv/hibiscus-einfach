@@ -72,13 +72,26 @@ public class WisoTest
       zl.append(x(String.format("%02d.03.2020", i), String.format("%02d.03.2020", i), "Z", "Haus", "1,00", (i == 5 ? 6 : i == 6 ? 5 : i > 12 ? i - 15 : i) + ",00", "Giro", "" + i, "Haus"));
     k = eins(zl.toString(), leer);
     gleich("Sprung", "0 false 1 2020-03-12 2020-03-13 -1500", k.anfang + " " + k.standPasstNicht + " " + k.spruenge.size() + " " + k.spruenge.get(0).von + " " + k.spruenge.get(0).bis + " " + k.spruenge.get(0).cent);
+    // Die Luecke in der Datei erklaert den Unterschied zur Bank: davor gelten die Staende aus WISO
+    WisoAbgleich w = new WisoAbgleich(k.saetze, List.of(b("2020-03-19", 1, "Z", 4), b("2020-03-20", 1, "Z", 5)), d("2026-01-01"), k.anfang);
+    gleich("Stand vor der Luecke", "0.0 true 12.0 -2.0 0", w.anfang + " " + w.standAusWiso + " " + w.staende(w.eintraege.get(11))[0] + " " + w.staende(w.eintraege.get(12))[0] + " " + w.brueche.size());
+    gleich("Umgebung der Luecke", "17 1200 -200", k.spruenge.get(0).umgebung.size() + " " + k.spruenge.get(0).umgebung.get(8).stand + " " + k.spruenge.get(0).umgebung.get(9).stand);
+    // Nur WISO kennt die Gebuehr, liegt danach aber gleichauf mit der Bank: sie gehoert dazu
+    String geb = x("10.02.2020", "10.02.2020", "A", "Haus", "50,00", "50,00", "Giro", "1", "Haus") + x("12.02.2020", "12.02.2020", "Gebuehr", "Haus", "-15,00", "35,00", "Giro", "2", "Haus")
+        + x("13.02.2020", "13.02.2020", "B", "Haus", "5,00", "40,00", "Giro", "3", "Haus") + x("14.02.2020", "14.02.2020", "C", "Haus", "1,00", "41,00", "Giro", "4", "Haus");
+    for (int plus : new int[] { 0, 15 })
+    {
+      k = eins(geb, leer);
+      w = new WisoAbgleich(k.saetze, List.of(b("2020-02-10", 50, "A", 35 + plus), b("2020-02-13", 5, "B", 40 + plus), b("2020-02-14", 1, "C", 41 + plus)), d("2026-01-01"), k.anfang);
+      gleich("Gebuehr nur in WISO " + plus, plus == 0 ? "1 0 1 1 0.0" : "0 1 0 0 0.0", w.anzahl(Status.NEU) + " " + w.anzahl(Status.ZUVIEL) + " " + w.brueche.size() + " " + (w.brueche.isEmpty() ? 0 : w.brueche.get(0).nachgeholt.size()) + " " + w.anfang);
+    }
     gleich("zwei Konten", "[Giro, Spar]", WisoListe.lesen((KOPF + vor + vor.replace("Giro", "Spar")).getBytes(), leer).keySet().toString());
     listeFehler("Spalten", "Wertstellung;Betrag\n1.1.2020;5", "BuchungID, Buchungsdatum");
     listeFehler("falsche Datei", "Hallo", "keine Buchungsliste");
     listeFehler("Betrag", KOPF + vor.replace("80,00;80,00", "abc;80,00"), "Zeile 2 hat keinen lesbaren Betrag");
     // Kontostand aus WISO, wenn die Bank keinen geliefert hat, und Vergleich ueber die Wertstellung
     k = eins(vor + nach, leer);
-    WisoAbgleich w = new WisoAbgleich(k.saetze, List.of(b("2019-01-01", 7, "Alt", 0)), d("2026-01-01"), 1000L);
+    w = new WisoAbgleich(k.saetze, List.of(b("2019-01-01", 7, "Alt", 0)), d("2026-01-01"), 1000L);
     gleich("Anfang aus WISO", "10.0 90.0", w.anfang + " " + w.staende(w.eintraege.get(0))[0]);
     w = new WisoAbgleich(k.saetze, List.of(b("2019-01-01", 7, "Alt", 100), b("2020-02-01", 80, "V", 180)), d("2026-01-01"), 1000L);
     gleich("Bank geht vor", 100.0, w.anfang);

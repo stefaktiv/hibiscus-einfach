@@ -24,6 +24,8 @@ public final class Qif
     public long cent;
     /** Kontostand nach der Buchung laut WISO oder null. */
     public Long stand;
+    /** So viel Cent liegt der Stand in WISO hier neben der Summe der Buchungen, weil danach in der Datei etwas fehlt. */
+    public long versatz;
     public String name = "";
     /** Verwendungszweck ohne die Angaben, die ein eigenes Feld haben. */
     public String zweck = "";
