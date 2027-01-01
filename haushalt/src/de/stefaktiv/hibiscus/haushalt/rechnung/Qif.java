@@ -36,6 +36,8 @@ public final class Qif
     public String kundenreferenz;
     public String name2;
     public String notiz;
+    /** Bei einem Teil: die Notiz aus WISO ohne den Zusatz "Teil 1 von 2". */
+    public String eigeneNotiz;
     public List<Satz> teile = List.of();
 
     /** Die Umsaetze, die daraus in Hibiscus entstehen. */
@@ -274,6 +276,7 @@ public final class Qif
     for (int i = 0; i < s.teile.size(); ++i)
     {
       Satz t = s.teile.get(i);
+      t.eigeneNotiz = t.notiz;
       t.notiz = "Teil " + (i + 1) + " von " + s.teile.size() + " einer aufgeteilten Buchung über "
           + String.format(Locale.GERMANY, "%,.2f €", s.cent / 100.0) + (t.notiz == null ? "" : "\n" + t.notiz);
     }

@@ -55,7 +55,18 @@ public final class Datenbank
     // Zuordnung von Hand. posten_id 0 = gehoert zu keiner regelmaessigen Zahlung
     "CREATE TABLE IF NOT EXISTS haushalt_umsatz (umsatz_id INT NOT NULL PRIMARY KEY, posten_id INT NOT NULL)",
     "CREATE TABLE IF NOT EXISTS haushalt_budget (id INT NOT NULL AUTO_INCREMENT PRIMARY KEY, kategorie_id VARCHAR(20) NOT NULL,"
-      + " betrag DECIMAL(12,2) NOT NULL, jahr INT NOT NULL, CONSTRAINT uk_haushalt_budget UNIQUE (kategorie_id))" };
+      + " betrag DECIMAL(12,2) NOT NULL, jahr INT NOT NULL, CONSTRAINT uk_haushalt_budget UNIQUE (kategorie_id))",
+    // Aufgeteilte Umsaetze. Ohne Fremdschluessel, damit Hibiscus Umsaetze und Kategorien weiter ungehindert loeschen kann
+    "CREATE TABLE IF NOT EXISTS haushalt_teil (umsatz_id INT NOT NULL, nr INT NOT NULL, betrag DECIMAL(12,2) NOT NULL,"
+      + " kategorie_id VARCHAR(20), notiz VARCHAR(1000), PRIMARY KEY (umsatz_id, nr))",
+    "CREATE TABLE IF NOT EXISTS haushalt_regel (id INT NOT NULL AUTO_INCREMENT PRIMARY KEY, bezeichnung VARCHAR(100) NOT NULL,"
+      + " konto_id INT, name VARCHAR(255), iban VARCHAR(50), glaeubiger VARCHAR(50), mandat VARCHAR(100), suchtext VARCHAR(255),"
+      + " gueltig_ab DATE NOT NULL, aktiv INT NOT NULL)",
+    // Ohne Betrag = der Rest
+    "CREATE TABLE IF NOT EXISTS haushalt_regel_teil (regel_id INT NOT NULL, nr INT NOT NULL, betrag DECIMAL(12,2),"
+      + " kategorie_id VARCHAR(20), notiz VARCHAR(1000), PRIMARY KEY (regel_id, nr))",
+    // Umsaetze, die auf Wunsch des Benutzers ungeteilt bleiben
+    "CREATE TABLE IF NOT EXISTS haushalt_ungeteilt (umsatz_id INT NOT NULL PRIMARY KEY)" };
 
   private static final String ZAEHLER_NEU =
       "INSERT INTO haushalt_zaehler (bezeichnung,art,einheit,nummer,abrechnungsmonat,kategorie_id,aktiv,notiz) VALUES (?,?,?,?,?,?,?,?)";
@@ -117,7 +128,7 @@ public final class Datenbank
   private static boolean vorhanden(Statement s)
   {
     // Die zuletzt angelegte Tabelle genuegt als Kennzeichen
-    try (ResultSet rs = s.executeQuery("SELECT COUNT(*) FROM haushalt_budget"))
+    try (ResultSet rs = s.executeQuery("SELECT COUNT(*) FROM haushalt_ungeteilt"))
     {
       return true;
     }
@@ -457,7 +468,7 @@ public final class Datenbank
   public static List<Buchung> buchungen(LocalDate ab) throws ApplicationException
   {
     List<Buchung> l = liste("SELECT id,konto_id,datum,betrag,empfaenger_name,empfaenger_name2,empfaenger_konto,zweck,zweck2,zweck3,flags,"
-        + "mandateid,creditorid FROM umsatz WHERE datum>=? ORDER BY datum,id", rs -> {
+        + "mandateid,creditorid,kommentar FROM umsatz WHERE datum>=? ORDER BY datum,id", rs -> {
           if ((rs.getInt("flags") & Umsatz.FLAG_NOTBOOKED) != 0)
             return null;
           Buchung b = new Buchung();
@@ -470,6 +481,7 @@ public final class Datenbank
           b.zweck = (leer(rs.getString("zweck")) + "\n" + leer(rs.getString("zweck2")) + "\n" + leer(rs.getString("zweck3"))).trim();
           b.mandat = rs.getString("mandateid");
           b.glaeubiger = rs.getString("creditorid");
+          b.ausTeil = leer(rs.getString("kommentar")).matches("(?s)Teil \\d+ von \\d+ einer aufgeteilten Buchung .*");
           return b;
         }, Date.valueOf(ab));
     l.removeIf(b -> b == null);
@@ -500,6 +512,9 @@ public final class Datenbank
           return b;
         }, kontoId);
     l.removeIf(b -> b == null);
+    Set<Integer> geteilt = teile().keySet();
+    for (Buchung b : l)
+      b.geteilt = geteilt.contains(b.id);
     return l;
   }
 
@@ -540,10 +555,137 @@ public final class Datenbank
     return m;
   }
 
+  /** Jahr des ersten Umsatzes. */
+  public static int erstesJahr() throws ApplicationException
+  {
+    Date d = liste("SELECT MIN(datum) FROM umsatz", rs -> rs.getDate(1)).get(0);
+    return d == null ? LocalDate.now().getYear() : d.toLocalDate().getYear();
+  }
+
   /** IBANs der eigenen Konten in der Schreibweise von Partner.eng(). */
   public static Set<String> eigeneIbans() throws ApplicationException
   {
     return new HashSet<>(liste("SELECT iban FROM konto WHERE iban IS NOT NULL AND iban<>''", rs -> Partner.eng(rs.getString(1))));
+  }
+
+  // ---------------------------------------------------------------- Aufgeteilte Umsaetze
+
+  /** Teile je Umsatz-ID. Passt die Summe nicht mehr zum Umsatz, zaehlt die Aufteilung nicht. */
+  public static Map<Integer, List<Teil>> teile() throws ApplicationException
+  {
+    Map<Integer, List<Teil>> m = new HashMap<>();
+    Map<Integer, Long> rest = new HashMap<>();
+    liste("SELECT t.umsatz_id,t.betrag,t.kategorie_id,t.notiz,u.betrag FROM haushalt_teil t JOIN umsatz u ON u.id=t.umsatz_id"
+        + " ORDER BY t.umsatz_id,t.nr", rs -> {
+          Teil t = new Teil(cent(rs.getDouble(2)), rs.getString(3), rs.getString(4));
+          m.computeIfAbsent(rs.getInt(1), k -> new ArrayList<>()).add(t);
+          rest.putIfAbsent(rs.getInt(1), cent(rs.getDouble(5)));
+          rest.merge(rs.getInt(1), -t.cent, Long::sum);
+          return t;
+        });
+    m.keySet().removeIf(id -> rest.get(id) != 0);
+    return m;
+  }
+
+  /** Teile eines Umsatzes, auch wenn die Summe nicht mehr passt. */
+  public static List<Teil> teile(int umsatzId) throws ApplicationException
+  {
+    return liste("SELECT betrag,kategorie_id,notiz FROM haushalt_teil WHERE umsatz_id=? ORDER BY nr",
+        rs -> new Teil(cent(rs.getDouble(1)), rs.getString(2), rs.getString(3)), umsatzId);
+  }
+
+  /** Ersetzt die Aufteilung der Umsaetze. Eine leere Liste loescht sie. */
+  public static void aufteilen(Map<Integer, List<Teil>> teile) throws ApplicationException
+  {
+    gemeinsam(c -> {
+      for (Map.Entry<Integer, List<Teil>> e : teile.entrySet())
+      {
+        ausfuehren(c, "DELETE FROM haushalt_teil WHERE umsatz_id=?", e.getKey());
+        ausfuehren(c, "DELETE FROM haushalt_ungeteilt WHERE umsatz_id=?", e.getKey());
+        int nr = 0;
+        for (Teil t : e.getValue())
+          ausfuehren(c, "INSERT INTO haushalt_teil (umsatz_id,nr,betrag,kategorie_id,notiz) VALUES (?,?,?,?,?)", e.getKey(), ++nr,
+              java.math.BigDecimal.valueOf(t.cent, 2), t.kategorieId, t.notiz);
+      }
+    });
+  }
+
+  /** Loescht die Aufteilung und merkt sich, dass Regeln und Vorschlaege den Umsatz in Ruhe lassen sollen. */
+  public static void nichtAufteilen(int umsatzId) throws ApplicationException
+  {
+    gemeinsam(c -> {
+      ausfuehren(c, "DELETE FROM haushalt_teil WHERE umsatz_id=?", umsatzId);
+      ausfuehren(c, "DELETE FROM haushalt_ungeteilt WHERE umsatz_id=?", umsatzId);
+      ausfuehren(c, "INSERT INTO haushalt_ungeteilt (umsatz_id) VALUES (?)", umsatzId);
+    });
+  }
+
+  public static Set<Integer> ungeteilt() throws ApplicationException
+  {
+    return new HashSet<>(liste("SELECT umsatz_id FROM haushalt_ungeteilt", rs -> rs.getInt(1)));
+  }
+
+  /** Alle Regeln mit ihren Teilen. */
+  public static List<Regel> regeln() throws ApplicationException
+  {
+    List<Regel> l = liste("SELECT * FROM haushalt_regel ORDER BY bezeichnung,id", rs -> {
+      Regel r = new Regel();
+      r.id = rs.getInt("id");
+      r.bezeichnung = rs.getString("bezeichnung");
+      int k = rs.getInt("konto_id");
+      r.kontoId = rs.wasNull() ? null : (Integer) k;
+      r.name = rs.getString("name");
+      r.iban = rs.getString("iban");
+      r.glaeubiger = rs.getString("glaeubiger");
+      r.mandat = rs.getString("mandat");
+      r.suchtext = rs.getString("suchtext");
+      r.ab = rs.getDate("gueltig_ab").toLocalDate();
+      r.aktiv = rs.getInt("aktiv") == 1;
+      return r;
+    });
+    Map<Integer, Regel> m = new HashMap<>();
+    for (Regel r : l)
+      m.put(r.id, r);
+    liste("SELECT regel_id,betrag,kategorie_id,notiz FROM haushalt_regel_teil ORDER BY regel_id,nr", rs -> {
+      Teil t = new Teil(cent(rs.getDouble(2)), rs.getString(3), rs.getString(4));
+      t.rest = rs.getBigDecimal(2) == null;
+      if (m.containsKey(rs.getInt(1)))
+        m.get(rs.getInt(1)).teile.add(t);
+      return t;
+    });
+    return l;
+  }
+
+  public static void speichern(Regel r) throws ApplicationException
+  {
+    gemeinsam(c -> {
+      Object[] werte = { r.bezeichnung, r.kontoId, r.name, r.iban, r.glaeubiger, r.mandat, r.suchtext, Date.valueOf(r.ab), r.aktiv ? 1 : 0 };
+      if (r.id == 0)
+        r.id = einfuegen(c, "INSERT INTO haushalt_regel (bezeichnung,konto_id,name,iban,glaeubiger,mandat,suchtext,gueltig_ab,aktiv)"
+            + " VALUES (?,?,?,?,?,?,?,?,?)", werte);
+      else
+        ausfuehren(c, "UPDATE haushalt_regel SET bezeichnung=?,konto_id=?,name=?,iban=?,glaeubiger=?,mandat=?,suchtext=?,gueltig_ab=?,aktiv=?"
+            + " WHERE id=" + r.id, werte);
+      ausfuehren(c, "DELETE FROM haushalt_regel_teil WHERE regel_id=?", r.id);
+      int nr = 0;
+      for (Teil t : r.teile)
+        ausfuehren(c, "INSERT INTO haushalt_regel_teil (regel_id,nr,betrag,kategorie_id,notiz) VALUES (?,?,?,?,?)", r.id, ++nr,
+            t.rest ? null : java.math.BigDecimal.valueOf(t.cent, 2), t.kategorieId, t.notiz);
+    });
+  }
+
+  /** Loescht die Regel. Schon aufgeteilte Umsaetze bleiben aufgeteilt. */
+  public static void loeschen(Regel r) throws ApplicationException
+  {
+    gemeinsam(c -> {
+      ausfuehren(c, "DELETE FROM haushalt_regel_teil WHERE regel_id=?", r.id);
+      ausfuehren(c, "DELETE FROM haushalt_regel WHERE id=?", r.id);
+    });
+  }
+
+  private static long cent(double d)
+  {
+    return Math.round(d * 100);
   }
 
   // ---------------------------------------------------------------- Budgets

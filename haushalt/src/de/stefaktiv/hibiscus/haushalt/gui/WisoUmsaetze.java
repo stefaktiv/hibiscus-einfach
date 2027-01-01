@@ -202,7 +202,7 @@ public class WisoUmsaetze extends AbstractView
 
     ButtonArea b = new ButtonArea();
     b.addButton("Prüfen", x -> Hilfe.ausfuehren(this::pruefen), null, s.abgleich == null, "view-refresh.png");
-    if (s.abgleich != null && s.abgleich.anzahl(Status.NEU) + s.abgleich.anzahl(Status.KATEGORIE) > 0)
+    if (s.abgleich != null && s.abgleich.anzahl(Status.NEU) + s.abgleich.anzahl(Status.KATEGORIE) + s.abgleich.anzahl(Status.AUFTEILEN) > 0)
       b.addButton("Übernehmen", x -> Hilfe.ausfuehren(() -> uebernehmen(s)), null, true, "document-save.png");
     b.paint(getParent());
   }
@@ -259,7 +259,7 @@ public class WisoUmsaetze extends AbstractView
     }
 
     if (s.zeigen == null)
-      for (Status x : new Status[] { Status.SPAETER, Status.UNSICHER, Status.NEU, Status.KATEGORIE, Status.DA })
+      for (Status x : new Status[] { Status.SPAETER, Status.UNSICHER, Status.NEU, Status.KATEGORIE, Status.AUFTEILEN, Status.DA })
         if (s.zeigen == null && a.anzahl(x) > 0)
           s.zeigen = x;
     List<Status> wahl = new ArrayList<>();
@@ -328,12 +328,14 @@ public class WisoUmsaetze extends AbstractView
   {
     long neu = s.abgleich.anzahl(Status.NEU);
     long ergaenzt = s.abgleich.anzahl(Status.KATEGORIE);
-    if (!Hilfe.fragen("Konto: " + s.konto.getLongName() + "\n\n" + neu + " Buchungen einfügen und bei " + ergaenzt
-        + " vorhandenen die Kategorie ergänzen. Das lässt sich nur mit einer Sicherung der Datenbank rückgängig machen.\n\nÜbernehmen?"))
+    long geteilt = s.abgleich.anzahl(Status.AUFTEILEN);
+    if (!Hilfe.fragen("Konto: " + s.konto.getLongName() + "\n\n" + neu + " Buchungen einfügen, bei " + ergaenzt
+        + " vorhandenen die Kategorie ergänzen und " + geteilt + " vorhandene aufteilen. Das lässt sich nur mit einer Sicherung der Datenbank rückgängig machen.\n\nÜbernehmen?"))
       return;
     // Inzwischen koennen Umsaetze abgerufen worden sein
     s.pruefen();
-    if (s.abgleich.anzahl(Status.NEU) != neu || s.abgleich.anzahl(Status.KATEGORIE) != ergaenzt)
+    if (s.abgleich.anzahl(Status.NEU) != neu || s.abgleich.anzahl(Status.KATEGORIE) != ergaenzt
+        || s.abgleich.anzahl(Status.AUFTEILEN) != geteilt)
     {
       GUI.startView(WisoUmsaetze.class, s);
       throw new ApplicationException("Die Umsätze haben sich inzwischen geändert. Bitte die Prüfung noch einmal ansehen.");

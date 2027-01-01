@@ -42,6 +42,8 @@ public class UmsatzMenue implements Extension
         Hilfe.meldung("Wird wieder automatisch zugeordnet");
       }), "view-refresh.png", false));
       ((ContextMenu) e).addItem(ContextMenuItem.SEPARATOR);
+      ((ContextMenu) e).addItem(new Eintrag("Auf Kategorien aufteilen...", c -> Hilfe.ausfuehren(() -> Aufteilen.oeffnen(umsaetze(c).get(0))),
+          "x-office-spreadsheet.png", true));
       ((ContextMenu) e).addMenu(m);
     }
     catch (Exception x)

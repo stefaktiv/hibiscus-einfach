@@ -1,7 +1,7 @@
-# Hibiscus Haushalt 0.5.0
+# Hibiscus Haushalt 0.6.0
 
-Plugin für Jameica/Hibiscus mit drei Teilen: regelmäßige Zahlungen, Budgets und Zählerstände (Strom, Einspeisung,
-Wasser, Gas und andere). Umsätze und Zählerstände aus WISO Mein Geld lassen sich übernehmen.
+Plugin für Jameica/Hibiscus mit vier Teilen: regelmäßige Zahlungen, Budgets, aufgeteilte Umsätze (Splitbuchungen)
+und Zählerstände (Strom, Einspeisung, Wasser, Gas und andere). Umsätze und Zählerstände aus WISO Mein Geld lassen sich übernehmen.
 Lizenz: GPL-2.0-or-later, Copyright (c) 2026 stefaktiv.
 
 ## Installieren
@@ -46,6 +46,31 @@ Unter „Haushalt > Budgets“ legst du je Hibiscus-Kategorie einen Betrag im Mo
 zählen mit, Erstattungen mindern die Ausgaben. „Noch erwartet“ enthält die regelmäßigen Zahlungen, die im laufenden Zeitraum
 noch fehlen. Ein Budget gilt immer in der aktuellen Höhe, auch wenn du einen früheren Monat ansiehst.
 
+## Umsätze aufteilen (Splitbuchungen)
+
+Hibiscus kennt je Umsatz nur eine Kategorie. Dieses Plugin teilt einen Umsatz auf mehrere auf, zum Beispiel die Sammelabbuchung
+einer Versicherung.
+
+1. In der Umsatzliste von Hibiscus mit der rechten Maustaste „Auf Kategorien aufteilen“ wählen.
+2. Für jeden Teil Kategorie und Betrag eintragen. Der Rest wird jeweils vorgeschlagen.
+3. Geht die Summe auf, „Aufteilung speichern“ wählen.
+
+- **Regeln:** Nach dem Speichern macht „Regel daraus machen“ aus der Aufteilung eine Regel. Danach teilt das Plugin passende
+  Umsätze beim Start und nach jedem Abruf von selbst auf. Alle Regeln stehen unter „Haushalt > Regeln zum Aufteilen“.
+- **Geänderter Betrag:** Passt der Gesamtbetrag nicht zur Regel, bleibt der Umsatz ungeteilt und steht unter „Aufteilungen
+  prüfen“. Dort die Teile anpassen und mit „Regel anpassen“ übernehmen. Alternativ bekommt ein Teil der Regel „der Rest“: Er nimmt
+  auf, was nach allen festen Beträgen übrig bleibt. Dann wird nur geprüft, wenn die festen Beträge höher sind als die Abbuchung.
+- **Ohne Regel:** „Aufteilungen prüfen“ schlägt auch Umsätze vor, die zu einer früheren Aufteilung passen: bei gleichem Betrag
+  und gleichem Partner, bei geändertem Betrag nur mit gleicher Gläubiger-ID und gleichem Mandat.
+- Hebst du eine Aufteilung auf oder wählst „Nicht aufteilen“, lassen Regeln und Vorschläge den Umsatz in Ruhe.
+- **Auswerten:** „Haushalt > Summen je Kategorie“ zeigt Einnahmen und Ausgaben eines Jahres oder Monats. Dort, bei den
+  Budgets und bei den Zahlungen eines Zählers zählt jeder Teil in seiner Kategorie.
+- Der Umsatz selbst bleibt unverändert, damit Hibiscus ihn beim Abruf wiedererkennt. Die Auswertungen von Hibiscus zeigen ihn
+  deshalb weiter ungeteilt. In der Umsatzliste steht die Aufteilung in der Spalte „Aufgeteilt in“ ganz rechts.
+- Die Spalte erscheint mit der ersten Aufteilung. Hast du die Spalten der Umsatzliste umgestellt, musst du das einmal wiederholen.
+- Wird ein Umsatz in Hibiscus gelöscht, ist auch seine Aufteilung weg. Ändert sich sein Betrag, zählt sie erst wieder, wenn die
+  Summe stimmt.
+
 ## Zählerstände
 
 1. **Zähler anlegen:** „Zähler und Verbrauch > Neuer Zähler“.
@@ -85,7 +110,8 @@ Anfangsstand des neuen mit dem Häkchen „Neuer Zähler“.
   Liefert die Bank weniger, lässt sich der Tag unter „Fehlende einfügen bis“ ändern.
 - Fehlende Kategorien legt das Plugin samt Oberkategorien an. Regeln aus WISO stehen nicht in der Datei.
 - IBAN, BIC, Gläubiger-ID, Mandat und Referenz kommen in die passenden Felder von Hibiscus, auch wenn sie nur im Text stehen.
-- Aus einer aufgeteilten Buchung wird je Teil ein Umsatz mit einer Notiz, weil Hibiscus je Umsatz nur eine Kategorie kennt.
+- Aufgeteilte Buchungen: Fehlt der Umsatz in Hibiscus, wird je Teil ein Umsatz mit einer Notiz eingefügt. Gibt es ihn schon, bleibt
+  er unverändert und das Plugin speichert die Aufteilung dazu.
 - Den Kontostand rechnet das Plugin vom Stand der Bank rückwärts und vergleicht ihn mit der Spalte „Stand“ aus WISO.
 - In der QIF-Datei steht nur ein Datum. Es gilt dann für Buchungstag und Wertstellung.
 

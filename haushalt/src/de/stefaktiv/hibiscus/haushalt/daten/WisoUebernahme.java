@@ -3,6 +3,7 @@ package de.stefaktiv.hibiscus.haushalt.daten;
 
 import java.rmi.RemoteException;
 import java.sql.Date;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -79,7 +80,7 @@ public final class WisoUebernahme
       WisoUebernahme w = new WisoUebernahme();
       java.util.Set<String> neu = new java.util.HashSet<>();
       for (WisoAbgleich.Eintrag e : a.eintraege)
-        if (e.status == Status.NEU || e.status == Status.KATEGORIE)
+        if (e.status == Status.NEU || e.status == Status.KATEGORIE || e.status == Status.AUFTEILEN)
           for (Qif.Satz s : e.satz.einzeln())
             for (int i = 1; i <= s.kategorie.size(); ++i)
             {
@@ -100,6 +101,7 @@ public final class WisoUebernahme
   {
     try
     {
+      Map<Integer, List<Teil>> teile = new HashMap<>();
       konto.transactionBegin();
       try
       {
@@ -117,15 +119,26 @@ public final class WisoUebernahme
             u.store();
             kategorisiert++;
           }
+          else if (e.status == Status.AUFTEILEN)
+          {
+            List<Teil> l = new ArrayList<>();
+            for (Qif.Satz s : e.satz.teile)
+              l.add(new Teil(s.cent, s.kategorie.isEmpty() ? null : w.kategorie(s.kategorie).getID(), kurz(s.eigeneNotiz, 1000)));
+            teile.put(e.umsatz.id, l);
+          }
           if (++fertig % 50 == 0)
             m.setPercentComplete((int) (100L * fertig / a.eintraege.size()));
         }
+        // Eigene Verbindung, deshalb unmittelbar vor dem Abschluss
+        Datenbank.aufteilen(teile);
         konto.transactionCommit();
-        return w.umsaetze + " Umsätze eingefügt, " + kategorisiert + " Kategorien ergänzt, " + w.neueKategorien + " Kategorien neu angelegt";
+        return w.umsaetze + " Umsätze eingefügt, " + kategorisiert + " Kategorien ergänzt, " + teile.size() + " Umsätze aufgeteilt, " + w.neueKategorien + " Kategorien neu angelegt";
       }
       catch (Exception e)
       {
         konto.transactionRollback();
+        teile.replaceAll((id, l) -> List.of());
+        Datenbank.aufteilen(teile);
         throw e;
       }
     }

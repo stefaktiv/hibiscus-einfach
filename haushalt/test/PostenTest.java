@@ -112,6 +112,41 @@ public class PostenTest
     // nur Suchtext
     p = p(1, -5, 1, "2026-06-01", null, null, null); p.suchtext = "Verein Beitrag";
     wahr("Suchtext", ab(List.of(p), List.of(b("2026-06-01", -5, "Irgendwer", "Ver ein-Bei\ntrag 2026", null, null, null)), Map.of()).ergebnis(p).letzte != null);
+    // Aufteilung wiederholen: Sammelabbuchung einer Versicherung, dazu Einkaeufe im selben Laden
+    List<Buchung> vs = List.of(b("2026-01-02", -90, "Versicherung Muster AG", "", "DE1G", "M1", ""), b("2026-02-02", -90, "VERSICHERUNG MUSTER", "", "DE1G", "M1", ""),
+        b("2026-02-05", -30, "Markt Beispiel", "", "", "", ""), b("2026-02-09", -41, "Markt Beispiel", "", "", "", ""), b("2026-03-02", -95, "Versicherung Muster AG", "", "DE1G", "M1", ""),
+        b("2026-03-03", -90, "Ganz anderer Laden", "", "", "", ""), b("2026-03-04", 90, "Versicherung Muster AG", "", "DE1G", "M1", ""));
+    for (int k = 0; k < vs.size(); ++k)
+      vs.get(k).id = 100 + k;
+    List<de.stefaktiv.hibiscus.haushalt.rechnung.Wiederholung> wd = de.stefaktiv.hibiscus.haushalt.rechnung.Wiederholung.suchen(vs, java.util.Set.of(100, 102));
+    wahr("Wiederholungen", "101 true, 104 false".equals(wd.stream().map(q -> q.umsatz.id + " " + q.gleicherBetrag()).collect(java.util.stream.Collectors.joining(", "))));
+    wahr("Vorlage mit gleichem Betrag", 100 == de.stefaktiv.hibiscus.haushalt.rechnung.Wiederholung.vorlage(b("2026-04-02", -90, "Versicherung Muster", "", "", "", ""), List.of(vs.get(0), vs.get(4))).vorlage.id);
+    // Regeln
+    de.stefaktiv.hibiscus.haushalt.daten.Regel r1 = new de.stefaktiv.hibiscus.haushalt.daten.Regel(); r1.glaeubiger = "DE1G"; r1.mandat = "M1"; r1.ab = d("2026-02-01");
+    r1.teile = new ArrayList<>(List.of(new de.stefaktiv.hibiscus.haushalt.daten.Teil(-6000, "1", null), new de.stefaktiv.hibiscus.haushalt.daten.Teil(-3000, "2", null)));
+    de.stefaktiv.hibiscus.haushalt.rechnung.Regelwerk rw = new de.stefaktiv.hibiscus.haushalt.rechnung.Regelwerk(List.of(r1), vs, java.util.Set.of());
+    wahr("Regel teilt auf", rw.aufteilen.size() == 1 && rw.aufteilen.containsKey(vs.get(1)) && rw.pruefen.size() == 2 && rw.pruefen.containsKey(vs.get(4)));
+    wahr("gesperrt", new de.stefaktiv.hibiscus.haushalt.rechnung.Regelwerk(List.of(r1), vs, java.util.Set.of(101)).aufteilen.isEmpty());
+    vs.get(1).ausTeil = true;
+    wahr("Teil aus WISO", new de.stefaktiv.hibiscus.haushalt.rechnung.Regelwerk(List.of(r1), vs, java.util.Set.of()).aufteilen.isEmpty());
+    vs.get(1).ausTeil = false;
+    de.stefaktiv.hibiscus.haushalt.daten.Regel r2 = new de.stefaktiv.hibiscus.haushalt.daten.Regel(); r2.name = "versicherung muster"; r2.ab = d("2026-01-01");
+    de.stefaktiv.hibiscus.haushalt.daten.Teil rt = new de.stefaktiv.hibiscus.haushalt.daten.Teil(0, "3", null); rt.rest = true;
+    r2.teile = new ArrayList<>(List.of(new de.stefaktiv.hibiscus.haushalt.daten.Teil(-6000, "1", null), rt));
+    rw = new de.stefaktiv.hibiscus.haushalt.rechnung.Regelwerk(List.of(r2, r1), vs, java.util.Set.of());
+    wahr("Rest", rw.aufteilen.get(vs.get(4)).get(1).cent == -3500 && "2".equals(rw.aufteilen.get(vs.get(1)).get(1).kategorieId) && rw.aufteilen.size() == 3);
+    wahr("Rest in Gegenrichtung", !rw.aufteilen.containsKey(vs.get(6)) && rw.pruefen.containsKey(vs.get(6)));
+    de.stefaktiv.hibiscus.haushalt.daten.Regel r3 = new de.stefaktiv.hibiscus.haushalt.daten.Regel(); r3.name = "Versicherung"; r3.suchtext = ""; r3.ab = d("2026-01-01");
+    de.stefaktiv.hibiscus.haushalt.daten.Teil mitte = new de.stefaktiv.hibiscus.haushalt.daten.Teil(0, "9", null); mitte.rest = true;
+    r3.teile = List.of(new de.stefaktiv.hibiscus.haushalt.daten.Teil(-1000, "5", "Vertrag 1"), mitte, new de.stefaktiv.hibiscus.haushalt.daten.Teil(-2000, "5", "Vertrag 2"));
+    wahr("Rest in der Mitte", "[-1000, -6000, -2000]".equals(de.stefaktiv.hibiscus.haushalt.rechnung.Regelwerk.teile(r3, vs.get(0)).stream().map(q -> q.cent).toList().toString()));
+    wahr("feste Betraege zu hoch", de.stefaktiv.hibiscus.haushalt.rechnung.Regelwerk.teile(r3, b("2026-02-02", -25, "Versicherung", "", "", "", "")) == null);
+    r3.teile = List.of(r3.teile.get(0), mitte);
+    wahr("ohne Rest entfaellt der Teil", de.stefaktiv.hibiscus.haushalt.rechnung.Regelwerk.teile(r3, b("2026-02-02", -10, "Versicherung", "", "", "", "")).size() == 1);
+    r2.kontoId = 77;
+    wahr("anderes Konto", new de.stefaktiv.hibiscus.haushalt.rechnung.Regelwerk(List.of(r2), vs, java.util.Set.of()).aufteilen.isEmpty());
+    r2.kontoId = null; r2.name = null; r2.suchtext = " ";
+    wahr("ohne Merkmal nie", new de.stefaktiv.hibiscus.haushalt.rechnung.Regelwerk(List.of(r2), vs, java.util.Set.of()).pruefen.isEmpty());
     System.out.println(n + " Pruefungen fuer regelmaessige Zahlungen bestanden");
   }
 }

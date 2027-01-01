@@ -15,10 +15,14 @@ public class Buchung
   public String zweck;
   public String glaeubiger;
   public String mandat;
+  /** true, wenn der Umsatz beim Einlesen aus WISO als Teil einer Buchung entstanden ist. */
+  public boolean ausTeil;
   // Nur beim Abgleich mit WISO gefuellt
   public LocalDate valuta;
   public double saldo;
   public String referenz;
   /** true, wenn die Kategorie nicht nur ueber eine Regel zugeordnet ist. */
   public boolean kategorieFest;
+  /** true, wenn der Umsatz im Plugin aufgeteilt ist. */
+  public boolean geteilt;
 }

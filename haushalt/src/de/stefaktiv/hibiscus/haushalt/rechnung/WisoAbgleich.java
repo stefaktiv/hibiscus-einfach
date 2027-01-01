@@ -24,7 +24,8 @@ public final class WisoAbgleich
 
   public enum Status
   {
-    NEU("wird eingefügt"), DA("schon vorhanden"), KATEGORIE("vorhanden und bekommt die Kategorie"), UNSICHER("vermutlich vorhanden"), SPAETER(
+    NEU("wird eingefügt"), DA("schon vorhanden"), KATEGORIE("vorhanden und bekommt die Kategorie"), AUFTEILEN(
+        "vorhanden und wird aufgeteilt"), UNSICHER("vermutlich vorhanden"), SPAETER(
         "wird nicht eingefügt");
 
     private final String text;
@@ -94,6 +95,8 @@ public final class WisoAbgleich
         e.status = e.satz.datum.isAfter(bis) ? Status.SPAETER : Status.NEU;
       else if (e.status == Status.DA && e.umsatz != null && !e.umsatz.kategorieFest && e.satz.teile.isEmpty() && !e.satz.kategorie.isEmpty())
         e.status = Status.KATEGORIE;
+      else if (e.status == Status.DA && e.umsatz != null && !e.umsatz.geteilt && !e.satz.teile.isEmpty())
+        e.status = Status.AUFTEILEN;
     }
     kontostand(wisoAnfang);
   }

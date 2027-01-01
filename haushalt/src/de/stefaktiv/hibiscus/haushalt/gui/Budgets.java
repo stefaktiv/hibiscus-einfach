@@ -8,18 +8,17 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 
 import org.eclipse.swt.SWT;
 
+import de.stefaktiv.hibiscus.haushalt.daten.Buchung;
 import de.stefaktiv.hibiscus.haushalt.daten.Budget;
 import de.stefaktiv.hibiscus.haushalt.daten.Datenbank;
 import de.stefaktiv.hibiscus.haushalt.daten.Posten;
-import de.willuhn.datasource.rmi.DBIterator;
+import de.stefaktiv.hibiscus.haushalt.daten.Teil;
 import de.willuhn.jameica.gui.AbstractView;
 import de.willuhn.jameica.gui.GUI;
 import de.willuhn.jameica.gui.input.DecimalInput;
@@ -32,10 +31,7 @@ import de.willuhn.jameica.gui.parts.ContextMenu;
 import de.willuhn.jameica.gui.parts.TablePart;
 import de.willuhn.jameica.gui.util.SimpleContainer;
 import de.willuhn.jameica.hbci.gui.input.UmsatzTypInput;
-import de.willuhn.jameica.hbci.rmi.Umsatz;
 import de.willuhn.jameica.hbci.rmi.UmsatzTyp;
-import de.willuhn.jameica.hbci.server.UmsatzTypUtil;
-import de.willuhn.jameica.hbci.server.UmsatzUtil;
 import de.willuhn.util.ApplicationException;
 
 /** Budgets je Kategorie. Unterkategorien zaehlen mit. */
@@ -43,8 +39,7 @@ public class Budgets extends AbstractView
 {
   private static final DateTimeFormatter MONAT = DateTimeFormatter.ofPattern("LLLL uuuu", Locale.GERMAN);
 
-  private final Map<String, UmsatzTyp> kategorien = new HashMap<>();
-  private final Map<String, String> eltern = new HashMap<>();
+  private Auswertung daten;
   /** Summen je Kategorie-ID und Monat, Ausgaben positiv. */
   private final Map<String, Map<YearMonth, Double>> ausgaben = new HashMap<>();
   private YearMonth monat;
@@ -253,47 +248,19 @@ public class Budgets extends AbstractView
 
   private void laden() throws Exception
   {
-    DBIterator<UmsatzTyp> t = UmsatzTypUtil.getAll();
-    while (t.hasNext())
-    {
-      UmsatzTyp u = t.next();
-      kategorien.put(u.getID(), u);
-      if (u.getParent() != null)
-        eltern.put(u.getID(), ((UmsatzTyp) u.getParent()).getID());
-    }
     // Ganzes Jahr fuer Jahresbudgets, zwoelf volle Monate davor fuer den Durchschnitt
     YearMonth ab = monat.minusMonths(12);
-    DBIterator l = UmsatzUtil.getUmsaetze();
-    l.addFilter("datum >= ?", java.sql.Date.valueOf(ab.atDay(1)));
-    l.addFilter("datum <= ?", java.sql.Date.valueOf(monat.atEndOfMonth()));
-    while (l.hasNext())
-    {
-      Umsatz u = (Umsatz) l.next();
-      if (u.hasFlag(Umsatz.FLAG_NOTBOOKED))
-        continue;
-      UmsatzTyp typ = u.getUmsatzTyp();
-      if (typ == null)
-        continue;
-      YearMonth m = YearMonth.from(new java.sql.Date(u.getDatum().getTime()).toLocalDate());
-      ausgaben.computeIfAbsent(typ.getID(), x -> new HashMap<>()).merge(m, -u.getBetrag(), Double::sum);
-    }
-  }
-
-  /** true, wenn die Kategorie die andere ist oder unter ihr liegt. */
-  private boolean unter(String id, String oben)
-  {
-    Set<String> gesehen = new HashSet<>();
-    for (String i = id; i != null && gesehen.add(i); i = eltern.get(i))
-      if (i.equals(oben))
-        return true;
-    return false;
+    daten = new Auswertung(ab.atDay(1), monat.atEndOfMonth());
+    for (Auswertung.Anteil a : daten.anteile)
+      if (a.kategorieId != null)
+        ausgaben.computeIfAbsent(a.kategorieId, x -> new HashMap<>()).merge(YearMonth.from(a.datum), -a.betrag, Double::sum);
   }
 
   private double summe(String kategorie, YearMonth von, YearMonth bis)
   {
     double s = 0;
     for (Map.Entry<String, Map<YearMonth, Double>> e : ausgaben.entrySet())
-      if (unter(e.getKey(), kategorie))
+      if (daten.unter(e.getKey(), kategorie))
         for (Map.Entry<YearMonth, Double> x : e.getValue().entrySet())
           if (!x.getKey().isBefore(von) && !x.getKey().isAfter(bis))
             s += x.getValue();
@@ -309,25 +276,35 @@ public class Budgets extends AbstractView
   private List<Zeile> zeilen(List<Budget> budgets, YearMonth jetzt) throws Exception
   {
     // Noch erwartete regelmaessige Zahlungen gibt es nur fuer den laufenden Zeitraum
-    Map<Posten, String> kategorie = new HashMap<>();
+    Map<Posten, List<Teil>> kategorie = new HashMap<>();
     Zahlungen z = budgets.isEmpty() || !monat.equals(jetzt) ? null : new Zahlungen();
     if (z != null)
       for (Posten p : z.sichtbare())
       {
-        UmsatzTyp t = p.betrag < 0 ? Zahlungen.kategorie(z.abgleich.ergebnis(p).letzte) : null;
-        if (t != null)
-          kategorie.put(p, t.getID());
+        Buchung letzte = p.betrag < 0 ? z.abgleich.ergebnis(p).letzte : null;
+        if (letzte == null)
+          continue;
+        UmsatzTyp t = Zahlungen.kategorie(letzte);
+        if (daten.teile.containsKey(letzte.id))
+          kategorie.put(p, daten.teile.get(letzte.id));
+        else if (t != null)
+          kategorie.put(p, List.of(new Teil(1, t.getID(), null)));
       }
     List<Zeile> l = new ArrayList<>();
     for (Budget b : budgets)
     {
-      UmsatzTyp t = kategorien.get(b.kategorieId);
+      UmsatzTyp t = daten.kategorien.get(b.kategorieId);
       double s = summe(b.kategorieId, b.jahr ? YearMonth.of(monat.getYear(), 1) : monat, monat);
       double erwartet = 0;
       LocalDate ende = b.jahr ? LocalDate.of(monat.getYear(), 12, 31) : monat.atEndOfMonth();
-      for (Map.Entry<Posten, String> e : kategorie.entrySet())
-        if (unter(e.getValue(), b.kategorieId))
-          erwartet -= z.abgleich.ergebnis(e.getKey()).offen(z.heute, ende);
+      // Ein aufgeteilter Umsatz wird voraussichtlich wieder genauso aufgeteilt
+      for (Map.Entry<Posten, List<Teil>> e : kategorie.entrySet())
+      {
+        double ganz = e.getValue().stream().mapToLong(x -> x.cent).sum();
+        double davon = e.getValue().stream().filter(x -> daten.unter(x.kategorieId, b.kategorieId)).mapToLong(x -> x.cent).sum();
+        if (davon != 0)
+          erwartet -= z.abgleich.ergebnis(e.getKey()).offen(z.heute, ende) * davon / ganz;
+      }
       l.add(new Zeile(b, t == null ? "gelöschte Kategorie" : t.getPath(" / "), b.jahr ? "Jahr " + monat.getYear() : monat.format(MONAT), s, erwartet));
     }
     l.sort(Comparator.comparing((Zeile x) -> x.kategorie, String.CASE_INSENSITIVE_ORDER));
@@ -344,7 +321,7 @@ public class Budgets extends AbstractView
       double ist = 0;
       for (Zeile z : zeilen)
         if (z.b.jahr == jahr
-            && budgets.stream().noneMatch(b -> b.jahr == jahr && b.id != z.b.id && unter(z.b.kategorieId, b.kategorieId)))
+            && budgets.stream().noneMatch(b -> b.jahr == jahr && b.id != z.b.id && daten.unter(z.b.kategorieId, b.kategorieId)))
         {
           soll += z.b.betrag;
           ist += z.ausgegeben;

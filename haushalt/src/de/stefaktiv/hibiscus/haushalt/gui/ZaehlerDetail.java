@@ -194,7 +194,7 @@ public class ZaehlerDetail extends AbstractView
     }
   }
 
-  private Double abschlaege(Zeitraum r) throws RemoteException
+  private Double abschlaege(Zeitraum r) throws Exception
   {
     LocalDate morgen = LocalDate.now().plusDays(1);
     if (kategorie == null)
@@ -206,7 +206,7 @@ public class ZaehlerDetail extends AbstractView
     double summe = 0;
     LocalDate ende = r.bis.isBefore(morgen) ? r.bis : morgen;
     if (r.von.isBefore(ende))
-      summe = (einspeisung() ? 1 : -1) * kategorie.getUmsatz(Hilfe.date(r.von), Hilfe.date(ende.minusDays(1)));
+      summe = (einspeisung() ? 1 : -1) * new Auswertung(r.von, ende.minusDays(1)).summe(kategorie.getID());
     if (morgen.isBefore(r.bis))
       summe += verbrauch.abschlaege(morgen.isAfter(r.von) ? morgen : r.von, r.bis);
     return summe;

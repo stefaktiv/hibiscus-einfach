@@ -136,6 +136,15 @@ public class WisoTest
     gleich("Staende der Teile", "[50.0, 30.0]", Arrays.toString(w.staende(w.eintraege.get(1))));
     w = new WisoAbgleich(l, List.of(b("2020-01-01", 80, "Anfang", 80), b("2020-02-01", -30, "Markt", 50), b("2020-02-01", -20, "Markt", 30)), d("2026-01-01"), null);
     gleich("zweiter Import", 2L, w.anzahl(Status.DA));
+    // Die Bank hat die Buchung schon als einen Umsatz geliefert
+    Buchung ganz = b("2020-02-01", -50, "Markt", 30);
+    ganz.kategorieFest = true;
+    w = new WisoAbgleich(l, List.of(b("2020-01-01", 80, "Anfang", 80), ganz), d("2026-01-01"), null);
+    gleich("wird aufgeteilt", "1 0", w.anzahl(Status.AUFTEILEN) + " " + w.anzahl(Status.NEU));
+    gleich("Notiz ohne Zusatz", null, l.get(1).teile.get(0).eigeneNotiz);
+    ganz.geteilt = true;
+    w = new WisoAbgleich(l, List.of(b("2020-01-01", 80, "Anfang", 80), ganz), d("2026-01-01"), null);
+    gleich("schon aufgeteilt", 2L, w.anzahl(Status.DA));
     liste();
     // Tempo
     StringBuilder sb = new StringBuilder("!Type:Bank\n");
