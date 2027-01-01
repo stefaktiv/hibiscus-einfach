@@ -96,6 +96,12 @@ public class WisoTest
       w = new WisoAbgleich(k.saetze, List.of(b("2020-02-10", 50, "A", 35 + plus), b("2020-02-13", 5, "B", 40 + plus), b("2020-02-14", 1, "C", 41 + plus)), d("2026-01-01"), k.anfang);
       gleich("Gebuehr nur in WISO " + plus, plus == 0 ? "1 0 1 1 0.0" : "0 1 0 0 0.0", w.anzahl(Status.NEU) + " " + w.anzahl(Status.ZUVIEL) + " " + w.brueche.size() + " " + (w.brueche.isEmpty() ? 0 : w.brueche.get(0).nachgeholt.size()) + " " + w.anfang);
     }
+    // Dieselbe Gebuehr steht an zwei Tagen in der Datei, die Bank hat sie einmal geliefert
+    k = eins(geb.replace("5,00;40,00", "-15,00;20,00").replace("1,00;41,00", "1,00;21,00"), leer);
+    w = new WisoAbgleich(k.saetze, List.of(b("2020-02-10", 50, "A", 35), b("2020-02-13", -15, "", 20), b("2020-02-14", 1, "C", 21)), d("2026-01-01"), k.anfang);
+    WisoAbgleich.Bruch br = w.brueche.get(0);
+    gleich("doppelt in WISO", "1 1 3 4", br.nachgeholt.size() + " " + br.doppelt.size() + " " + br.nachgeholt.iterator().next().satz.zeile + " " + br.doppelt.get(0).satz.zeile);
+    gleich("WISO minus Bank", "[1500, null, 0, 0]", w.umgebung(br).stream().map(z -> "" + z.wisoMinusBank).toList().toString());
     gleich("zwei Konten", "[Giro, Spar]", WisoListe.lesen((KOPF + vor + vor.replace("Giro", "Spar")).getBytes(), leer).keySet().toString());
     listeFehler("Spalten", "Wertstellung;Betrag\n1.1.2020;5", "BuchungID, Buchungsdatum");
     listeFehler("falsche Datei", "Hallo", "keine Buchungsliste");

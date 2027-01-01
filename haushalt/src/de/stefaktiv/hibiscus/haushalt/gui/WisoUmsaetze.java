@@ -324,6 +324,14 @@ public class WisoUmsaetze extends AbstractView
     t.paint(getParent());
   }
 
+  /** Wo die Buchung in der Datei steht. */
+  private static String ort(WisoAbgleich.Eintrag e)
+  {
+    String text = (e.satz.name + " " + e.satz.zweck).trim().replaceAll("\\s+", " ");
+    return (e.satz.zeile > 0 ? "Zeile " + e.satz.zeile + ", " : "") + e.satz.datum.format(Hilfe.DATUM) + " "
+        + (text.length() > 60 ? text.substring(0, 60) + "…" : text);
+  }
+
   private static boolean geklaert(WisoAbgleich.Bruch b)
   {
     return b.vorgezogen != null || !b.nachgeholt.isEmpty();
@@ -411,6 +419,8 @@ public class WisoUmsaetze extends AbstractView
     t.addColumn("Stand Bank", "bank", Hilfe.EURO, false, Column.ALIGN_RIGHT);
     t.addColumn("Gerechnet", "gerechnet", Hilfe.EURO, false, Column.ALIGN_RIGHT);
     t.addColumn("Stand WISO", "wiso", Hilfe.EURO, false, Column.ALIGN_RIGHT);
+    t.addColumn("WISO minus Bank", "unterschied", Hilfe.EURO, false, Column.ALIGN_RIGHT);
+    t.addColumn("Buchung in WISO", "buchung");
     t.setFormatter(i -> i.setForeground(((Tag) i.getData()).z.treffer ? Color.ERROR.getSWTColor() : null));
     t.paint(getParent());
   }
@@ -451,6 +461,17 @@ public class WisoUmsaetze extends AbstractView
       return z.wiso.satz.datum.equals(z.datum) ? "beiden" : "beiden, in WISO am " + z.wiso.satz.datum.format(Hilfe.DATUM);
     }
 
+    /** Unterschied am Ende des Tages. */
+    public Double getUnterschied()
+    {
+      return z.wisoMinusBank == null ? null : z.wisoMinusBank / 100.0;
+    }
+
+    public String getBuchung()
+    {
+      return z.wiso == null ? "" : ort(z.wiso);
+    }
+
     public Double getBank()
     {
       return z.standBank == null ? null : z.standBank / 100.0;
@@ -471,6 +492,14 @@ public class WisoUmsaetze extends AbstractView
   {
     if (!b.nachgeholt.isEmpty())
     {
+      if (!b.doppelt.isEmpty())
+      {
+        List<String> l = new ArrayList<>();
+        b.nachgeholt.forEach(e -> l.add(ort(e)));
+        b.doppelt.forEach(e -> l.add(ort(e)));
+        return "In der Datei aus WISO steht der Betrag " + Hilfe.euro(b.doppelt.get(0).satz.cent / 100.0) + " mehrmals: " + String.join("; ", l)
+            + ". Die Bank hat davon weniger geliefert. Bitte vergleiche das mit WISO. Der Kontostand geht nur mit allen auf, deshalb werden sie eingefügt.";
+      }
       StringBuilder sb = new StringBuilder("Bis zum " + b.davor.format(Hilfe.DATUM) + " weicht der Stand in WISO um " + Hilfe.euro(Math.abs(b.differenz))
           + " von der Bank ab, danach stimmen beide überein. Den Unterschied gleicht aus, was nur in WISO steht: ");
       String komma = "";

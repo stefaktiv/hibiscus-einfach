@@ -78,6 +78,8 @@ public final class WisoAbgleich
      * Buchungen nur aus WISO, mit denen WISO den Stand der Bank erst wieder erreicht. Sie werden eingefuegt. Sonst leer.
      */
     public Set<Eintrag> nachgeholt = Set.of();
+    /** Andere Buchungen aus WISO mit demselben Betrag wenige Tage um eine aus {@link #nachgeholt}, die es auch bei der Bank gibt. */
+    public final List<Eintrag> doppelt = new ArrayList<>();
 
     Bruch(LocalDate davor, LocalDate datum, long cent)
     {
@@ -107,6 +109,8 @@ public final class WisoAbgleich
     /** Am letzten Umsatz des Tages: Stand, der sich aus den Umsaetzen ergibt, gerechnet vom ersten Tag nach dem Bruch. */
     public Long gerechnet;
     public Long standWiso;
+    /** Am letzten Umsatz des Tages: so viel liegt WISO ueber der Bank, oder null. */
+    public Long wisoMinusBank;
     /** true, wenn der Betrag genau der Differenz entspricht. */
     public boolean treffer;
   }
@@ -125,6 +129,7 @@ public final class WisoAbgleich
   private final TreeMap<LocalDate, Long> summen = new TreeMap<>();
   private final TreeMap<LocalDate, Long> bankstand = new TreeMap<>();
   private final List<Buchung> umsaetze;
+  private final Long wisoAnfang;
 
   /**
    * @param saetze Buchungen aus WISO, die aelteste zuerst.
@@ -147,7 +152,8 @@ public final class WisoAbgleich
       else if (e.status == Status.DA && e.umsatz != null && !e.umsatz.geteilt && !e.satz.teile.isEmpty())
         e.status = Status.AUFTEILEN;
     }
-    bankpruefung(wisoAnfang);
+    this.wisoAnfang = wisoAnfang;
+    bankpruefung();
     kontostand(wisoAnfang);
   }
 
@@ -242,10 +248,28 @@ public final class WisoAbgleich
       else
         for (long x : summen.subMap(anker, false, t.getKey(), true).values())
           stand += x;
-      t.getValue().get(t.getValue().size() - 1).gerechnet = stand;
+      Zeile letzte = t.getValue().get(t.getValue().size() - 1);
+      letzte.gerechnet = stand;
+      if (wisoAnfang != null && bankstand.containsKey(t.getKey()))
+        letzte.wisoMinusBank = wisoStand(t.getKey()) - bankstand.get(t.getKey());
       l.addAll(t.getValue());
     }
     return l;
+  }
+
+  /** Kontostand in WISO, wenn alle Buchungen bis zu diesem Buchungstag zaehlen. */
+  private long wisoStand(LocalDate tag)
+  {
+    long stand = wisoAnfang - eintraege.get(0).satz.versatz;
+    long versatz = 0;
+    for (Eintrag e : eintraege)
+    {
+      if (e.satz.datum.isAfter(tag))
+        break;
+      stand += e.satz.cent;
+      versatz = e.satz.versatz;
+    }
+    return stand + versatz;
   }
 
   private static Zeile zeile(Map<LocalDate, List<Zeile>> tage, LocalDate tag, Eintrag e, long cent, Bruch b)
@@ -330,7 +354,7 @@ public final class WisoAbgleich
    * Zwischen zwei Tagen mit Kontostand der Bank ist genau bekannt, wie viel dort fehlt. Was darueber hinausgeht, steht nur
    * in WISO und wird nicht eingefuegt, zum Beispiel eine von Hand doppelt erfasste Buchung.
    */
-  private void bankpruefung(Long wisoAnfang)
+  private void bankpruefung()
   {
     TreeMap<LocalDate, List<Buchung>> bank = new TreeMap<>();
     for (Buchung b : umsaetze)
@@ -365,7 +389,7 @@ public final class WisoAbgleich
           }
         }
         Set<Eintrag> zuviel = passt ? null : auswahl(l, summe - fehlt);
-        if (zuviel != null && gleichauf(bank.tailMap(t.getKey(), true), wisoAnfang))
+        if (zuviel != null && gleichauf(bank.tailMap(t.getKey(), true)))
           nachgeholt.put(vorher, zuviel);
         else if (zuviel != null)
           for (Eintrag e : zuviel)
@@ -379,25 +403,17 @@ public final class WisoAbgleich
    * true, wenn der Stand in WISO an den meisten der ersten Tage mit dem der Bank uebereinstimmt. Dann ist in WISO insgesamt
    * nichts zu viel gebucht. Gerechnet wird nach Buchungstag, weil WISO nach Wertstellung sortieren kann.
    */
-  private boolean gleichauf(SortedMap<LocalDate, List<Buchung>> bank, Long wisoAnfang)
+  private boolean gleichauf(SortedMap<LocalDate, List<Buchung>> bank)
   {
     if (wisoAnfang == null)
       return false;
     int gleich = 0;
     int tage = 0;
-    int i = 0;
-    long stand = wisoAnfang - eintraege.get(0).satz.versatz;
-    long versatz = 0;
     for (Map.Entry<LocalDate, List<Buchung>> t : bank.entrySet())
     {
       if (++tage > 15)
         break;
-      for (; i < eintraege.size() && !eintraege.get(i).satz.datum.isAfter(t.getKey()); ++i)
-      {
-        stand += eintraege.get(i).satz.cent;
-        versatz = eintraege.get(i).satz.versatz;
-      }
-      if (stand + versatz == tagesende(t.getValue()))
+      if (wisoStand(t.getKey()) == tagesende(t.getValue()))
         gleich++;
     }
     return gleich * 2 > Math.min(tage, 15);
@@ -498,6 +514,10 @@ public final class WisoAbgleich
               for (Buchung u : tag)
                 if (b.vorgezogen == null && cent(u.betrag) == bekannt[i] - stand)
                   b.vorgezogen = u;
+          for (Eintrag n : b.nachgeholt)
+            for (Eintrag e : eintraege)
+              if (e.umsatz != null && e.satz.cent == n.satz.cent && tage(e.satz.datum, n.satz.datum) <= TAGE && !b.doppelt.contains(e))
+                b.doppelt.add(e);
           boolean geklaert = b.vorgezogen != null || !b.nachgeholt.isEmpty();
           versatz = geklaert ? stand - bekannt[i] : 0;
           if (!geklaert)

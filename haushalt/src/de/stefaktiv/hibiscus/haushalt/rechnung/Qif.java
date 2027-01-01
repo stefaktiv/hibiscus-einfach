@@ -26,6 +26,8 @@ public final class Qif
     public Long stand;
     /** So viel Cent liegt der Stand in WISO hier neben der Summe der Buchungen, weil danach in der Datei etwas fehlt. */
     public long versatz;
+    /** Zeile in der Excel- oder CSV-Datei oder 0. */
+    public int zeile;
     public String name = "";
     /** Verwendungszweck ohne die Angaben, die ein eigenes Feld haben. */
     public String zweck = "";

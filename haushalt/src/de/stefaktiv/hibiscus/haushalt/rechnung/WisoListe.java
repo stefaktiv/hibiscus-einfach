@@ -220,6 +220,7 @@ public final class WisoListe
     for (Roh r : l)
     {
       r.satz.stand = r.stand;
+      r.satz.zeile = r.zeile;
       k.saetze.add(r.satz);
     }
     // Innerhalb eines Tages bleibt die Reihenfolge aus WISO erhalten
