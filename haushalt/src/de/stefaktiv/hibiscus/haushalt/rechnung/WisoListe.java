@@ -1,6 +1,7 @@
 /* Hibiscus Haushalt - Copyright (c) 2026 stefaktiv - GPL-2.0-or-later */
 package de.stefaktiv.hibiscus.haushalt.rechnung;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -24,7 +25,30 @@ public final class WisoListe
     public Long anfang;
     /** true, wenn die Spalte "Stand" gefuellt ist, aber nicht zu den Buchungen passt. */
     public boolean standPasstNicht;
+    /** Stellen, an denen sich der Stand aendert, ohne dass eine Buchung in der Datei steht. */
+    public final List<Sprung> spruenge = new ArrayList<>();
     private final List<Roh> zeilen = new ArrayList<>();
+  }
+
+  /** Aenderung des Kontostands ohne Buchung zwischen zwei Tagen. */
+  public static class Sprung
+  {
+    public final LocalDate von;
+    public final LocalDate bis;
+    public final long cent;
+
+    Sprung(LocalDate von, LocalDate bis, long cent)
+    {
+      this.von = von;
+      this.bis = bis;
+      this.cent = cent;
+    }
+  }
+
+  /** So viele Zeilen hintereinander muss ein Unterschied bestehen, hoechstens 30. */
+  private static int bleibt(int zeilen)
+  {
+    return Math.min(Math.max(5, Math.min(30, zeilen / 4)), zeilen);
   }
 
   private static class Roh
@@ -184,7 +208,10 @@ public final class WisoListe
     }
     stand(k, l);
     for (Roh r : l)
+    {
+      r.satz.stand = r.stand;
       k.saetze.add(r.satz);
+    }
     // Innerhalb eines Tages bleibt die Reihenfolge aus WISO erhalten
     if (l.get(0).satz.valuta.isAfter(l.get(l.size() - 1).satz.valuta))
       Collections.reverse(k.saetze);
@@ -248,19 +275,51 @@ public final class WisoListe
     return e;
   }
 
-  /** Der Kontostand hilft nur, wenn Anfang, Summe und Ende zusammenpassen. */
+  /**
+   * Vergleicht die Spalte "Stand" Zeile fuer Zeile mit den Buchungen. Innerhalb weniger Tage kann WISO anders sortieren, das
+   * gleicht sich wieder aus. Bleibt ein Unterschied bestehen, fehlen dort Buchungen in der Datei.
+   */
   private static void stand(Konto k, List<Roh> l)
   {
-    Roh a = l.get(0);
-    Roh b = l.get(l.size() - 1);
-    if (a.stand == null || b.stand == null)
+    List<Roh> x = new ArrayList<>(l);
+    if (x.get(0).satz.valuta.isAfter(x.get(x.size() - 1).satz.valuta))
+      Collections.reverse(x);
+    else if (x.size() > 1 && x.get(0).satz.valuta.equals(x.get(x.size() - 1).satz.valuta) && x.get(0).stand != null && x.get(1).stand != null
+        && x.get(0).stand - x.get(0).satz.cent == x.get(1).stand)
+      Collections.reverse(x);
+    // Stand vor der ersten Buchung, wie er sich aus jeder einzelnen Zeile ergibt
+    List<Long> vor = new ArrayList<>();
+    List<Roh> mit = new ArrayList<>();
+    long summe = 0;
+    for (Roh r : x)
+    {
+      summe += r.satz.cent;
+      if (r.stand == null)
+        continue;
+      vor.add(r.stand - summe);
+      mit.add(r);
+    }
+    if (vor.isEmpty())
       return;
-    long summe = l.stream().mapToLong(r -> r.satz.cent).sum();
-    if (a.stand - a.satz.cent + summe == b.stand && !a.satz.valuta.isAfter(b.satz.valuta))
-      k.anfang = a.stand - a.satz.cent;
-    else if (b.stand - b.satz.cent + summe == a.stand && !b.satz.valuta.isAfter(a.satz.valuta))
-      k.anfang = b.stand - b.satz.cent;
-    else
-      k.standPasstNicht = true;
+    // Abschnitte mit gleichem Wert, kurze Abweichungen uebergangen
+    Long stufe = null;
+    int ende = -1;
+    for (int i = 0; i < vor.size();)
+    {
+      int j = i;
+      while (j < vor.size() && vor.get(j).equals(vor.get(i)))
+        ++j;
+      if (j - i >= bleibt(vor.size()) || vor.get(i).equals(stufe))
+      {
+        if (stufe == null)
+          k.anfang = vor.get(i);
+        else if (!vor.get(i).equals(stufe))
+          k.spruenge.add(new Sprung(mit.get(ende).satz.valuta, mit.get(i).satz.valuta, vor.get(i) - stufe));
+        stufe = vor.get(i);
+        ende = j - 1;
+      }
+      i = j;
+    }
+    k.standPasstNicht = k.anfang == null;
   }
 }

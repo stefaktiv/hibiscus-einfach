@@ -66,6 +66,12 @@ public class WisoTest
     listeFehler("Nummer doppelt", KOPF + vor + nach + vor, "aufgeteilte Buchung");
     k = eins(vor + x("02.02.2020", "02.02.2020", "Q", "Haus", "-5,00", "99,00", "Giro", "5", "Haus"), leer);
     gleich("Stand passt nicht", "true null", k.standPasstNicht + " " + k.anfang);
+    // Spalte Stand: anders sortierte Zeilen stoeren nicht, eine fehlende Buchung wird genannt
+    StringBuilder zl = new StringBuilder();
+    for (int i = 1; i <= 20; ++i)
+      zl.append(x(String.format("%02d.03.2020", i), String.format("%02d.03.2020", i), "Z", "Haus", "1,00", (i == 5 ? 6 : i == 6 ? 5 : i > 12 ? i - 15 : i) + ",00", "Giro", "" + i, "Haus"));
+    k = eins(zl.toString(), leer);
+    gleich("Sprung", "0 false 1 2020-03-12 2020-03-13 -1500", k.anfang + " " + k.standPasstNicht + " " + k.spruenge.size() + " " + k.spruenge.get(0).von + " " + k.spruenge.get(0).bis + " " + k.spruenge.get(0).cent);
     gleich("zwei Konten", "[Giro, Spar]", WisoListe.lesen((KOPF + vor + vor.replace("Giro", "Spar")).getBytes(), leer).keySet().toString());
     listeFehler("Spalten", "Wertstellung;Betrag\n1.1.2020;5", "BuchungID, Buchungsdatum");
     listeFehler("falsche Datei", "Hallo", "keine Buchungsliste");
@@ -130,6 +136,30 @@ public class WisoTest
     w = new WisoAbgleich(Qif.lesen("!Type:Bank\n" + q("01.01.2026", "1,00", "X")), List.of(b("2026-03-01", 1, "A", 100), b("2026-03-03", 2, "C", 85), b("2026-03-03", 3, "B", 83)), d("2026-03-31"), null);
     gleich("Bruch", "2026-03-03 -20.0", w.brueche.get(0).datum + " " + w.brueche.get(0).differenz);
     gleich("ein Bruch", 1, w.brueche.size());
+    gleich("Zeitraum des Bruchs", "2026-03-01 0", w.brueche.get(0).davor + " " + w.brueche.get(0).neu.size());
+    // Eine von Hand erfasste Buchung, die es bei der Bank nie gab, wird ausgelassen
+    l = Qif.lesen("!Type:Bank\n" + q("02.03.2026", "-15,00", "Doppelt") + q("01.03.2026", "-4,00", "Frueher"));
+    w = new WisoAbgleich(l, List.of(b("2026-03-01", 1, "A", 100), b("2026-03-03", 3, "B", 103)), d("2026-03-31"), null);
+    gleich("nur in WISO", "1 1 0 103.0", w.anzahl(Status.ZUVIEL) + " " + w.anzahl(Status.NEU) + " " + w.brueche.size() + " " + w.anfang);
+    // Der erste Tag der Bank ist unvollstaendig, die Gutschrift danach kennt nur WISO
+    w = new WisoAbgleich(Qif.lesen("!Type:Bank\n" + q("01.03.2026", "15,00", "Spaeter am Tag")), List.of(b("2026-03-01", 1, "A", 100), b("2026-03-03", 3, "B", 118)), d("2026-03-31"), null);
+    gleich("erster Tag", "1 0 99.0", w.anzahl(Status.NEU) + " " + w.brueche.size() + " " + w.anfang);
+    // Die Bank hat eine Gebuehr schon im Stand des Vortags abgezogen: aeltere Staende rechnen ohne sie
+    w = new WisoAbgleich(Qif.lesen("!Type:Bank\n" + q("01.01.2026", "1,00", "X")), List.of(b("2026-03-01", 1, "A", 85), b("2026-03-03", -15, "Gebuehr", 85), b("2026-03-03", 5, "B", 90)), d("2026-03-31"), null);
+    gleich("vorgezogen", "1 Gebuehr 98.0", w.brueche.size() + " " + w.brueche.get(0).vorgezogen.name + " " + w.anfang);
+    w = new WisoAbgleich(Qif.lesen("!Type:Bank\n" + q("01.01.2026", "1,00", "X")), List.of(b("2026-02-27", 1, "D", 99), b("2026-03-01", 1, "A", 85), b("2026-03-03", -15, "Gebuehr", 85), b("2026-03-03", 5, "B", 90)), d("2026-03-31"), null);
+    gleich("vorgezogen, nicht am Rand", "1 Gebuehr 97.0", w.brueche.size() + " " + w.brueche.get(0).vorgezogen.name + " " + w.anfang);
+    List<WisoAbgleich.Zeile> um = w.umgebung(w.brueche.get(0));
+    gleich("Umgebung", "[9900/9900/false, 8500/10000/false, 8500/null/true, 9000/9000/false]", um.stream().map(z -> z.standBank + "/" + z.gerechnet + "/" + z.treffer).toList().toString());
+    // Der Unterschied reicht bis zum aeltesten Umsatz der Bank. Dauert er laenger, fehlt eher etwas
+    for (String[] f : new String[][] { { "2026-02-27", "true 97.0" }, { "2026-01-15", "false 82.0" } })
+    {
+      w = new WisoAbgleich(Qif.lesen("!Type:Bank\n" + q("01.01.2026", "1,00", "X")), List.of(b(f[0], 1, "D", 84), b("2026-03-01", 1, "A", 85), b("2026-03-03", -15, "Gebuehr", 85), b("2026-03-03", 5, "B", 90)), d("2026-03-31"), null);
+      gleich("vorgezogen ab " + f[0], "1 " + f[1], w.brueche.size() + " " + (w.brueche.get(0).vorgezogen != null) + " " + w.anfang);
+    }
+    // Umsaetze eines Tages in beliebiger Reihenfolge
+    w = new WisoAbgleich(Qif.lesen("!Type:Bank\n" + q("01.01.2026", "1,00", "X")), List.of(b("2026-03-01", 1, "A", 100), b("2026-03-03", -2, "C", 103), b("2026-03-03", 1, "D", 104), b("2026-03-03", 5, "B", 105)), d("2026-03-31"), null);
+    gleich("gemischte Reihenfolge", 0, w.brueche.size());
     // Ohne Bankdaten ab null, aufgeteilte Buchung mit laufendem Stand, danach zweiter Import
     l = Qif.lesen("!Type:Bank\nD01.02.2020\nT-50,00\nPMarkt\nSEssen\n$-30,00\nSHaus\n$-20,00\n^\nD01.01.2020\nT80,00\nPAnfang\n^");
     w = new WisoAbgleich(l, List.of(), d("2026-01-01"), null);

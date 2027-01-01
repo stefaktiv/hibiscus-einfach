@@ -57,12 +57,15 @@ public class WisoUmsaetze extends AbstractView
     /** Kontostand vor der ersten Buchung laut WISO in Cent oder null. */
     Long wisoAnfang;
     boolean standPasstNicht;
+    List<WisoListe.Sprung> spruenge = List.of();
     /** Eingabe des Benutzers oder null. */
     LocalDate wunsch;
     LocalDate bis;
     WisoAbgleich abgleich;
     int kategorien;
     Status zeigen;
+    /** Statt der Liste die Tage um diese Stelle zeigen. */
+    WisoAbgleich.Bruch stelle;
     /** Meldung, wenn die Pruefung nicht geklappt hat. */
     String fehler;
 
@@ -98,6 +101,7 @@ public class WisoUmsaetze extends AbstractView
         return null;
       wisoAnfang = k.anfang;
       standPasstNicht = k.standPasstNicht;
+      spruenge = k.spruenge;
       return k.saetze;
     }
 
@@ -171,9 +175,11 @@ public class WisoUmsaetze extends AbstractView
     Stand s = getCurrentObject() instanceof Stand ? (Stand) getCurrentObject() : new Stand();
 
     LabelGroup g = new LabelGroup(getParent(), "Datei auswählen");
-    g.addText("In WISO unter „Ansicht > Buchungsliste anpassen“ alle Spalten einblenden, dann „Buchungen > Aktionen > Export > "
-        + "Excel/CSV-Datei“ wählen und Splitbuchungen mit exportieren. Vorher die Umsätze in Hibiscus abrufen und die Datenbank sichern. In Hibiscus muss nichts gelöscht werden: "
-        + "Eingefügt wird nur, was fehlt.", true);
+    // Nach der Pruefung braucht das Ergebnis den Platz
+    if (s.abgleich == null)
+      g.addText("In WISO unter „Ansicht > Buchungsliste anpassen“ alle Spalten einblenden, dann „Buchungen > Aktionen > Export > "
+          + "Excel/CSV-Datei“ wählen und Splitbuchungen mit exportieren. Vorher die Umsätze in Hibiscus abrufen und die Datenbank sichern. In Hibiscus muss nichts gelöscht werden: "
+          + "Eingefügt wird nur, was fehlt.", true);
     konto = new KontoInput(s.konto, KontoFilter.ALL);
     konto.setSupportGroups(false);
     datei = new FileInput(s.datei, false, new String[] { "*.xlsx;*.csv;*.qif", "*.*" });
@@ -248,36 +254,47 @@ public class WisoUmsaetze extends AbstractView
     if (a.anzahl(Status.UNSICHER) > 0)
       g.addText("Bei „vermutlich vorhanden“ stimmen Betrag und ungefähr der Tag, aber nicht der Name. Diese Buchungen werden nicht eingefügt.",
           true);
-    if (!a.brueche.isEmpty())
-    {
-      StringBuilder sb = new StringBuilder("Der Kontostand der Bank passt an " + a.brueche.size() + (a.brueche.size() == 1 ? " Stelle" : " Stellen")
-          + " nicht zu den Umsätzen. Dort fehlt etwas oder ist doppelt: ");
-      for (int i = 0; i < Math.min(3, a.brueche.size()); ++i)
-        sb.append(i > 0 ? ", " : "").append("vor dem ").append(a.brueche.get(i).datum.format(Hilfe.DATUM)).append(" (")
-            .append(Hilfe.euro(a.brueche.get(i).differenz)).append(")");
-      g.addText(sb.append(a.brueche.size() > 3 ? " und weitere." : ".").toString(), true, Color.ERROR);
-    }
+    if (a.anzahl(Status.ZUVIEL) > 0)
+      g.addText("Nur in WISO stehen Buchungen, die es nach dem Kontostand der Bank dort nicht gab: " + a.anzahl(Status.ZUVIEL)
+          + ". Sie werden nicht eingefügt. Unter „Anzeigen“ kannst du sie ansehen.", true, Color.ERROR);
+    for (int i = 0; i < Math.min(3, a.brueche.size()); ++i)
+      g.addText(bruch(a.brueche.get(i)), true, a.brueche.get(i).vorgezogen != null ? null : Color.ERROR);
+    if (a.brueche.size() > 3)
+      g.addText("Der Kontostand der Bank passt an " + (a.brueche.size() - 3) + " weiteren Stellen nicht.", true, Color.ERROR);
 
+    if (s.zeigen == null && !a.brueche.isEmpty())
+      s.stelle = a.brueche.get(a.brueche.size() - 1);
     if (s.zeigen == null)
-      for (Status x : new Status[] { Status.SPAETER, Status.UNSICHER, Status.NEU, Status.KATEGORIE, Status.AUFTEILEN, Status.DA })
+      for (Status x : new Status[] { Status.ZUVIEL, Status.SPAETER, Status.UNSICHER, Status.NEU, Status.KATEGORIE, Status.AUFTEILEN, Status.DA })
         if (s.zeigen == null && a.anzahl(x) > 0)
           s.zeigen = x;
-    List<Status> wahl = new ArrayList<>();
+    List<Object> wahl = new ArrayList<>();
+    for (int i = a.brueche.size() - 1; i >= 0 && wahl.size() < 20; --i)
+      wahl.add(a.brueche.get(i));
     for (Status x : Status.values())
       if (a.anzahl(x) > 0)
         wahl.add(x);
-    SelectInput zeigen = new SelectInput(wahl, s.zeigen);
+    SelectInput zeigen = new SelectInput(wahl, s.stelle != null ? s.stelle : s.zeigen);
     zeigen.addListener(e -> {
-      if (zeigen.getValue() != null && zeigen.getValue() != s.zeigen)
+      Object x = zeigen.getValue();
+      if (x != null && x != (s.stelle != null ? s.stelle : s.zeigen))
       {
-        s.zeigen = (Status) zeigen.getValue();
+        s.stelle = x instanceof WisoAbgleich.Bruch ? (WisoAbgleich.Bruch) x : null;
+        if (s.stelle == null)
+          s.zeigen = (Status) x;
         GUI.startView(WisoUmsaetze.class, s);
       }
     });
-    if (a.anzahl(s.zeigen) > ZEILEN)
+    if (s.stelle == null && a.anzahl(s.zeigen) > ZEILEN)
       zeigen.setComment("Die Liste zeigt die neuesten " + ZEILEN + ".");
     g.addLabelPair("Anzeigen", zeigen);
 
+    if (s.stelle != null)
+    {
+      g.addText("Rot: Der Betrag entspricht genau der Abweichung. „Gerechnet“ ist der Stand am Tagesende nach den Umsätzen.", true, Color.COMMENT);
+      stelle(a.umgebung(s.stelle));
+      return;
+    }
     List<Zeile> zeilen = new ArrayList<>();
     for (int i = l.size() - 1; i >= 0 && zeilen.size() < ZEILEN; --i)
       if (l.get(i).status == s.zeigen)
@@ -290,6 +307,94 @@ public class WisoUmsaetze extends AbstractView
     t.addColumn("Betrag", "betrag", Hilfe.EURO, false, Column.ALIGN_RIGHT);
     t.addColumn("Status", "status");
     t.paint(getParent());
+  }
+
+  /** Tabelle mit den Tagen um eine Stelle, an der der Kontostand nicht passt. */
+  private void stelle(List<WisoAbgleich.Zeile> l) throws Exception
+  {
+    List<Tag> zeilen = new ArrayList<>();
+    for (WisoAbgleich.Zeile z : l)
+      zeilen.add(new Tag(z));
+    TablePart t = new TablePart(zeilen, null);
+    t.addColumn("Datum", "datum", new DateFormatter());
+    t.addColumn("Name und Zweck", "text");
+    t.addColumn("Betrag", "betrag", Hilfe.EURO, false, Column.ALIGN_RIGHT);
+    t.addColumn("Steht in", "ort");
+    t.addColumn("Stand Bank", "bank", Hilfe.EURO, false, Column.ALIGN_RIGHT);
+    t.addColumn("Gerechnet", "gerechnet", Hilfe.EURO, false, Column.ALIGN_RIGHT);
+    t.addColumn("Stand WISO", "wiso", Hilfe.EURO, false, Column.ALIGN_RIGHT);
+    t.setFormatter(i -> i.setForeground(((Tag) i.getData()).z.treffer ? Color.ERROR.getSWTColor() : null));
+    t.paint(getParent());
+  }
+
+  /** Zeile dieser Tabelle. */
+  public static class Tag
+  {
+    private final WisoAbgleich.Zeile z;
+
+    Tag(WisoAbgleich.Zeile z)
+    {
+      this.z = z;
+    }
+
+    public Date getDatum()
+    {
+      return Hilfe.date(z.datum);
+    }
+
+    public String getText()
+    {
+      String name = z.bank != null ? z.bank.name : z.wiso.satz.name;
+      String zweck = z.bank != null ? z.bank.zweck : z.wiso.satz.zweck;
+      return ((name == null ? "" : name) + " " + (zweck == null ? "" : zweck)).trim();
+    }
+
+    public Double getBetrag()
+    {
+      return z.cent / 100.0;
+    }
+
+    public String getOrt()
+    {
+      if (z.wiso == null)
+        return "nur Hibiscus";
+      if (z.bank == null)
+        return z.wiso.status == Status.NEU ? "nur WISO, wird eingefügt" : "nur WISO, wird nicht eingefügt";
+      return z.wiso.satz.datum.equals(z.datum) ? "beiden" : "beiden, in WISO am " + z.wiso.satz.datum.format(Hilfe.DATUM);
+    }
+
+    public Double getBank()
+    {
+      return z.standBank == null ? null : z.standBank / 100.0;
+    }
+
+    public Double getGerechnet()
+    {
+      return z.gerechnet == null ? null : z.gerechnet / 100.0;
+    }
+
+    public Double getWiso()
+    {
+      return z.standWiso == null ? null : z.standWiso / 100.0;
+    }
+  }
+
+  private static String bruch(WisoAbgleich.Bruch b)
+  {
+    if (b.vorgezogen != null)
+      return "Der Kontostand der Bank vom " + b.davor.format(Hilfe.DATUM) + " weicht um " + Hilfe.euro(Math.abs(b.differenz)) + " ab. Der Umsatz vom " + b.vorgezogen.datum.format(Hilfe.DATUM) + " über " + Hilfe.euro(b.vorgezogen.betrag)
+          + " hat genau diesen Betrag. Wahrscheinlich hat die Bank ihn dort schon eingerechnet und es fehlt nichts. "
+          + "Die älteren Kontostände rechnet das Plugin deshalb nur aus den Umsätzen.";
+    StringBuilder sb = new StringBuilder("Zwischen dem " + b.davor.format(Hilfe.DATUM) + " und dem " + b.datum.format(Hilfe.DATUM)
+        + " passt der Kontostand der Bank nicht zu den Umsätzen. Es " + (b.differenz > 0 ? "fehlt eine Gutschrift oder eine Abbuchung ist zu viel"
+            : "fehlt eine Abbuchung oder eine Gutschrift ist zu viel") + ", zusammen " + Hilfe.euro(Math.abs(b.differenz)) + ".");
+    if (b.neu.isEmpty())
+      return sb.append(" Aus WISO wird dort nichts eingefügt.").toString();
+    sb.append(" Aus WISO werden dort eingefügt: ");
+    for (int i = 0; i < Math.min(4, b.neu.size()); ++i)
+      sb.append(i > 0 ? "; " : "").append(b.neu.get(i).satz.datum.format(Hilfe.DATUM)).append(" ").append(b.neu.get(i).satz.name).append(" ")
+          .append(Hilfe.euro(b.neu.get(i).satz.cent / 100.0));
+    return sb.append(b.neu.size() > 4 ? " und weitere." : ".").toString();
   }
 
   private static void kontostand(LabelGroup g, Stand s)
@@ -310,8 +415,16 @@ public class WisoUmsaetze extends AbstractView
     else
       text += "Gerechnet vom Kontostand der Bank rückwärts. Er muss mit WISO übereinstimmen, sonst fehlt etwas oder ist doppelt.";
     if (s.standPasstNicht)
-      text += " Die Spalte „Stand“ in der Datei passt nicht zur Summe der Buchungen und hilft deshalb nicht. War in WISO ein Filter gesetzt?";
+      text += " Die Spalte „Stand“ in der Datei passt nicht zur Summe der Buchungen und hilft deshalb nicht. Ist die Liste in WISO nach Wertstellung sortiert und ohne Filter?";
     g.addText(text, true, fehler ? Color.ERROR : null);
+    for (int i = 0; i < Math.min(3, s.spruenge.size()); ++i)
+    {
+      WisoListe.Sprung x = s.spruenge.get(i);
+      g.addText("In WISO ändert sich der Kontostand zwischen dem " + x.von.format(Hilfe.DATUM) + " und dem " + x.bis.format(Hilfe.DATUM) + " um "
+          + Hilfe.euro(x.cent / 100.0) + ", ohne dass in der Datei eine Buchung dazu steht.", true, Color.ERROR);
+    }
+    if (s.spruenge.size() > 3)
+      g.addText("Solche Stellen gibt es noch " + (s.spruenge.size() - 3) + " weitere Male.", true, Color.ERROR);
   }
 
   private static String zahlen(WisoAbgleich a)

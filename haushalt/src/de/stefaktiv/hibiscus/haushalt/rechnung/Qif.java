@@ -22,6 +22,8 @@ public final class Qif
     /** Wertstellung oder null, wenn WISO nur ein Datum liefert. */
     public LocalDate valuta;
     public long cent;
+    /** Kontostand nach der Buchung laut WISO oder null. */
+    public Long stand;
     public String name = "";
     /** Verwendungszweck ohne die Angaben, die ein eigenes Feld haben. */
     public String zweck = "";

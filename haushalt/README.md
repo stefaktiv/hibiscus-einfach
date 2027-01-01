@@ -1,4 +1,4 @@
-# Hibiscus Haushalt 0.6.0
+# Hibiscus Haushalt 0.6.1
 
 Plugin für Jameica/Hibiscus mit vier Teilen: regelmäßige Zahlungen, Budgets, aufgeteilte Umsätze (Splitbuchungen)
 und Zählerstände (Strom, Einspeisung, Wasser, Gas und andere). Umsätze und Zählerstände aus WISO Mein Geld lassen sich übernehmen.
@@ -113,6 +113,13 @@ Anfangsstand des neuen mit dem Häkchen „Neuer Zähler“.
 - Aufgeteilte Buchungen: Fehlt der Umsatz in Hibiscus, wird je Teil ein Umsatz mit einer Notiz eingefügt. Gibt es ihn schon, bleibt
   er unverändert und das Plugin speichert die Aufteilung dazu.
 - Den Kontostand rechnet das Plugin vom Stand der Bank rückwärts und vergleicht ihn mit der Spalte „Stand“ aus WISO.
+- Passt der Stand der Bank irgendwo nicht, nennt das Plugin den Zeitraum und den Betrag. Darunter zeigt es die Buchungen der
+  Tage davor und danach mit dem Stand der Bank, dem gerechneten Stand und dem Stand aus WISO. Buchungen mit genau diesem
+  Betrag sind rot.
+- Buchungen aus WISO, die es nach dem Stand der Bank dort nicht gab, werden ausgelassen und angezeigt.
+- Hat ein Umsatz kurz nach der Stelle genau den abweichenden Betrag, hat die Bank ihn vermutlich in den Tagen davor schon
+  eingerechnet. Ältere Kontostände rechnet das Plugin dann nur aus den Umsätzen.
+- Ändert sich der Stand in WISO, ohne dass die Buchung dazu in der Datei steht, nennt das Plugin auch diese Stelle.
 - In der QIF-Datei steht nur ein Datum. Es gilt dann für Buchungstag und Wertstellung.
 
 ## Zählerstände aus WISO Mein Geld übernehmen

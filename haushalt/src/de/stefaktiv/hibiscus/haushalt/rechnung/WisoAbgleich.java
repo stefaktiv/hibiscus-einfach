@@ -2,10 +2,12 @@
 package de.stefaktiv.hibiscus.haushalt.rechnung;
 
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -26,7 +28,7 @@ public final class WisoAbgleich
   {
     NEU("wird eingefügt"), DA("schon vorhanden"), KATEGORIE("vorhanden und bekommt die Kategorie"), AUFTEILEN(
         "vorhanden und wird aufgeteilt"), UNSICHER("vermutlich vorhanden"), SPAETER(
-        "wird nicht eingefügt");
+        "wird nicht eingefügt"), ZUVIEL("nur in WISO, laut Kontostand nicht bei der Bank");
 
     private final String text;
 
@@ -48,6 +50,8 @@ public final class WisoAbgleich
     public Status status;
     /** Passender Umsatz in Hibiscus. */
     public Buchung umsatz;
+    /** Umsaetze in Hibiscus, wenn die Teile schon einzeln eingefuegt sind. */
+    List<Buchung> einzeln = List.of();
 
     Eintrag(Qif.Satz satz)
     {
@@ -59,13 +63,47 @@ public final class WisoAbgleich
   public static class Bruch
   {
     public final LocalDate datum;
+    /** Letzter Tag davor, an dem der Kontostand noch bekannt ist. */
+    public final LocalDate davor;
     public final double differenz;
+    /** Buchungen aus WISO, die in diesem Zeitraum eingefuegt werden. */
+    public final List<Eintrag> neu = new ArrayList<>();
+    /**
+     * Umsatz kurz danach, den die Bank im Kontostand vom Tag davor schon beruecksichtigt hat, oder null. Aeltere Staende
+     * werden dann ohne diesen Umsatz gerechnet.
+     */
+    public Buchung vorgezogen;
 
-    Bruch(LocalDate datum, long cent)
+    Bruch(LocalDate davor, LocalDate datum, long cent)
     {
+      this.davor = davor;
       this.datum = datum;
       this.differenz = cent / 100.0;
     }
+
+    @Override
+    public String toString()
+    {
+      return "Kontostand um den " + datum.format(DateTimeFormatter.ofPattern("dd.MM.yyyy"));
+    }
+  }
+
+  /** Eine Buchung in den Tagen um einen Bruch. */
+  public static class Zeile
+  {
+    public LocalDate datum;
+    /** Umsatz in Hibiscus oder null. */
+    public Buchung bank;
+    /** Buchung aus WISO oder null. */
+    public Eintrag wiso;
+    public long cent;
+    /** Kontostand laut Bank nach dem Umsatz. */
+    public Long standBank;
+    /** Am letzten Umsatz des Tages: Stand, der sich aus den Umsaetzen ergibt, gerechnet vom ersten Tag nach dem Bruch. */
+    public Long gerechnet;
+    public Long standWiso;
+    /** true, wenn der Betrag genau der Differenz entspricht. */
+    public boolean treffer;
   }
 
   public final List<Eintrag> eintraege = new ArrayList<>();
@@ -75,6 +113,9 @@ public final class WisoAbgleich
   /** true, wenn der Kontostand der Bank bekannt ist. */
   public boolean geprueft;
   private final Map<LocalDate, Long> ende = new HashMap<>();
+  /** Summe der Umsaetze und Stand der Bank am Ende des Tages. */
+  private final TreeMap<LocalDate, Long> summen = new TreeMap<>();
+  private final TreeMap<LocalDate, Long> bankstand = new TreeMap<>();
   private final List<Buchung> umsaetze;
 
   /**
@@ -98,6 +139,7 @@ public final class WisoAbgleich
       else if (e.status == Status.DA && e.umsatz != null && !e.umsatz.geteilt && !e.satz.teile.isEmpty())
         e.status = Status.AUFTEILEN;
     }
+    bankpruefung();
     kontostand(wisoAnfang);
   }
 
@@ -148,10 +190,88 @@ public final class WisoAbgleich
       gefunden.add(b);
     }
     if (gefunden.size() == e.satz.teile.size())
+    {
       e.status = Status.DA;
+      e.einzeln = gefunden;
+    }
     else
       for (Buchung b : gefunden)
         frei.get(cent(b.betrag)).add(b);
+  }
+
+  /** Alle Buchungen einige Tage vor und nach dem Bruch, die aelteste zuerst. */
+  public List<Zeile> umgebung(Bruch b)
+  {
+    LocalDate anker = bankstand.ceilingKey(b.davor.plusDays(1));
+    LocalDate von = b.davor.minusDays(TAGE);
+    LocalDate bis = anker.plusDays(TAGE);
+    Map<Buchung, Eintrag> paar = new IdentityHashMap<>();
+    TreeMap<LocalDate, List<Zeile>> tage = new TreeMap<>();
+    for (Eintrag e : eintraege)
+    {
+      if (e.umsatz != null)
+        paar.put(e.umsatz, e);
+      for (Buchung x : e.einzeln)
+        paar.put(x, e);
+    }
+    for (Buchung x : umsaetze)
+      if (!x.datum.isBefore(von) && !x.datum.isAfter(bis))
+      {
+        Zeile z = zeile(tage, x.datum, paar.get(x), cent(x.betrag), b);
+        z.bank = x;
+        z.standBank = cent(x.saldo) == 0 ? null : cent(x.saldo);
+      }
+    for (Eintrag e : eintraege)
+      if (e.umsatz == null && e.einzeln.isEmpty() && !e.satz.datum.isBefore(von) && !e.satz.datum.isAfter(bis))
+        zeile(tage, e.satz.datum, e, e.satz.cent, b);
+    List<Zeile> l = new ArrayList<>();
+    for (Map.Entry<LocalDate, List<Zeile>> t : tage.entrySet())
+    {
+      long stand = bankstand.get(anker);
+      if (t.getKey().isBefore(anker))
+        for (long x : summen.subMap(t.getKey(), false, anker, true).values())
+          stand -= x;
+      else
+        for (long x : summen.subMap(anker, false, t.getKey(), true).values())
+          stand += x;
+      t.getValue().get(t.getValue().size() - 1).gerechnet = stand;
+      l.addAll(t.getValue());
+    }
+    return l;
+  }
+
+  private static Zeile zeile(Map<LocalDate, List<Zeile>> tage, LocalDate tag, Eintrag e, long cent, Bruch b)
+  {
+    Zeile z = new Zeile();
+    z.datum = tag;
+    z.wiso = e;
+    z.cent = cent;
+    z.standWiso = e == null ? null : e.satz.stand;
+    z.treffer = Math.abs(cent) == Math.abs(cent(b.differenz));
+    tage.computeIfAbsent(tag, k -> new ArrayList<>()).add(z);
+    return z;
+  }
+
+  /**
+   * true, wenn der Unterschied nur wenige Tage besteht oder bis zum aeltesten Umsatz der Bank reicht, der kurz davor liegt.
+   * Dann kann die Bank einen spaeteren Umsatz dort schon eingerechnet haben.
+   */
+  private static boolean amRand(List<LocalDate> l, long[] summe, Long[] bekannt, int i, long stand)
+  {
+    long versatz = stand - bekannt[i];
+    long s = stand - summe[i];
+    for (int p = i - 1; p >= 0; --p)
+    {
+      if (bekannt[p] != null)
+      {
+        if (bekannt[p] + versatz != s)
+          return bekannt[p] == s;
+        if (l.get(p).isBefore(l.get(i).minusDays(2 * TAGE)))
+          return false;
+      }
+      s -= summe[p];
+    }
+    return true;
   }
 
   /** Stufe 0: Tag und Partner, 1: Tag, 2: wenige Tage und Partner, 3: wenige Tage. */
@@ -195,6 +315,81 @@ public final class WisoAbgleich
 
   // ---------------------------------------------------------------- Kontostand
 
+  /** Nachgereichter Teil des ersten Tages der Bank, den nur WISO kennt. */
+  private long ersterTag;
+
+  /**
+   * Zwischen zwei Tagen mit Kontostand der Bank ist genau bekannt, wie viel dort fehlt. Was darueber hinausgeht, steht nur
+   * in WISO und wird nicht eingefuegt, zum Beispiel eine von Hand doppelt erfasste Buchung.
+   */
+  private void bankpruefung()
+  {
+    TreeMap<LocalDate, List<Buchung>> bank = new TreeMap<>();
+    for (Buchung b : umsaetze)
+      bank.computeIfAbsent(b.datum, k -> new ArrayList<>()).add(b);
+    if (bank.size() < 2 || umsaetze.stream().noneMatch(b -> cent(b.saldo) != 0))
+      return;
+    TreeMap<LocalDate, List<Eintrag>> neu = new TreeMap<>();
+    for (Eintrag e : eintraege)
+      if (e.status == Status.NEU)
+        neu.computeIfAbsent(e.satz.datum, k -> new ArrayList<>()).add(e);
+    LocalDate vorher = null;
+    for (Map.Entry<LocalDate, List<Buchung>> t : bank.entrySet())
+    {
+      if (vorher != null)
+      {
+        List<Eintrag> l = new ArrayList<>();
+        neu.subMap(vorher, false, t.getKey(), true).values().forEach(l::addAll);
+        long fehlt = tagesende(t.getValue()) - tagesende(bank.get(vorher));
+        for (Buchung b : t.getValue())
+          fehlt -= cent(b.betrag);
+        long summe = l.stream().mapToLong(e -> e.satz.cent).sum();
+        boolean passt = fehlt == summe;
+        if (!passt && vorher.equals(bank.firstKey()) && neu.containsKey(vorher))
+        {
+          // Der aelteste Tag der Bank kann unvollstaendig sein. Dann ist sein letzter Stand nicht der vom Tagesende
+          List<Eintrag> tag = neu.get(vorher);
+          long alle = tag.stream().mapToLong(e -> e.satz.cent).sum();
+          if (fehlt - summe == alle || auswahl(tag, fehlt - summe) != null || auswahl(tag, alle - fehlt + summe) != null)
+          {
+            ersterTag = fehlt - summe;
+            passt = true;
+          }
+        }
+        Set<Eintrag> zuviel = passt ? null : auswahl(l, summe - fehlt);
+        if (zuviel != null)
+          for (Eintrag e : zuviel)
+            e.status = Status.ZUVIEL;
+      }
+      vorher = t.getKey();
+    }
+  }
+
+  /**
+   * Eine oder zwei Buchungen mit dieser Summe oder null, wenn es keine oder mehrere Moeglichkeiten gibt. Mehr Buchungen
+   * ergaeben zu leicht zufaellig die gesuchte Summe.
+   */
+  private static Set<Eintrag> auswahl(List<Eintrag> l, long summe)
+  {
+    for (int paar = 0; paar < 2; ++paar)
+    {
+      Set<Eintrag> x = null;
+      for (int i = 0; i < l.size(); ++i)
+        for (int j = paar == 0 ? i : i + 1; j < (paar == 0 ? i + 1 : l.size()); ++j)
+        {
+          if (l.get(i).satz.cent + (paar == 0 ? 0 : l.get(j).satz.cent) != summe)
+            continue;
+          if (x != null)
+            return null;
+          x = new HashSet<>(List.of(l.get(i)));
+          x.add(l.get(j));
+        }
+      if (x != null)
+        return x;
+    }
+    return null;
+  }
+
   /** Kontostand nach dem eingefuegten Umsatz. An gemischten Tagen gilt der Stand am Ende des Tages. */
   public double[] staende(Eintrag e)
   {
@@ -232,19 +427,42 @@ public final class WisoAbgleich
         summe[i] += e.satz.cent;
       if (geprueft && alt.containsKey(l.get(i)))
       {
-        bekannt[i] = tagesende(alt.get(l.get(i)));
+        bekannt[i] = tagesende(alt.get(l.get(i))) + (l.get(i).equals(alt.firstKey()) ? ersterTag : 0);
         letzter = i;
       }
     }
+    for (int i = 0; i < l.size(); ++i)
+    {
+      summen.put(l.get(i), summe[i]);
+      if (bekannt[i] != null)
+        bankstand.put(l.get(i), bekannt[i]);
+    }
     // Rueckwaerts vom letzten bekannten Stand, danach vorwaerts
     long stand = letzter < 0 ? 0 : bekannt[letzter];
+    long versatz = 0;
     for (int i = letzter; i >= 0; --i)
     {
       if (bekannt[i] != null)
       {
-        if (bekannt[i] != stand)
-          brueche.add(0, new Bruch(l.get(i + 1), stand - bekannt[i]));
-        stand = bekannt[i];
+        if (bekannt[i] == stand)
+          versatz = 0;
+        else if (versatz == 0 || bekannt[i] + versatz != stand)
+        {
+          int naechster = i + 1;
+          while (bekannt[naechster] == null)
+            ++naechster;
+          Bruch b = new Bruch(l.get(i), l.get(naechster), stand - bekannt[i]);
+          neu.subMap(l.get(i), true, l.get(naechster), true).values().forEach(b.neu::addAll);
+          brueche.add(0, b);
+          if (amRand(l, summe, bekannt, i, stand))
+            for (List<Buchung> tag : alt.subMap(l.get(naechster), true, l.get(naechster).plusDays(TAGE), true).values())
+              for (Buchung u : tag)
+                if (b.vorgezogen == null && cent(u.betrag) == bekannt[i] - stand)
+                  b.vorgezogen = u;
+          versatz = b.vorgezogen == null ? 0 : stand - bekannt[i];
+          if (b.vorgezogen == null)
+            stand = bekannt[i];
+        }
       }
       ende.put(l.get(i), stand);
       stand -= summe[i];
@@ -291,6 +509,16 @@ public final class WisoAbgleich
   /** Manche Banken liefern die neueste Buchung des Tages zuerst. */
   private static long tagesende(List<Buchung> l)
   {
+    // Der Stand am Ende ist der einzige, von dem kein anderer Umsatz des Tages ausgeht, egal in welcher Reihenfolge sie liegen
+    Map<Long, Integer> offen = new HashMap<>();
+    for (Buchung b : l)
+    {
+      offen.merge(cent(b.saldo), 1, Integer::sum);
+      offen.merge(cent(b.saldo) - cent(b.betrag), -1, Integer::sum);
+    }
+    offen.values().removeIf(n -> n <= 0);
+    if (offen.size() == 1)
+      return offen.keySet().iterator().next();
     int auf = 0, ab = 0;
     for (int i = 1; i < l.size(); ++i)
     {
