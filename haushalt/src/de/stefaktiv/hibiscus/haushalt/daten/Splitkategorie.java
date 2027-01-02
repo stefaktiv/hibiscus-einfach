@@ -33,7 +33,7 @@ public final class Splitkategorie
     try
     {
       Set<Integer> geteilt = Datenbank.teile().keySet();
-      UmsatzTyp typ = suchen();
+      UmsatzTyp typ = suchen(NAME);
       if (geteilt.isEmpty() && typ == null)
         return;
       List<Integer> dazu = new ArrayList<>(geteilt);
@@ -43,7 +43,7 @@ public final class Splitkategorie
       if (dazu.isEmpty() && weg.isEmpty())
         return;
       if (typ == null)
-        typ = anlegen();
+        typ = anlegen(NAME, "Vergibt das Plugin Haushalt an aufgeteilte Umsätze. Es zählen die Kategorien der Teile.");
       for (Integer id : dazu)
         setzen(id, typ);
       for (Integer id : weg)
@@ -57,30 +57,31 @@ public final class Splitkategorie
     }
   }
 
-  private static UmsatzTyp suchen() throws Exception
+  static UmsatzTyp suchen(String name) throws Exception
   {
     DBIterator<?> i = Settings.getDBService().createList(UmsatzTyp.class);
     while (i.hasNext())
     {
       UmsatzTyp t = (UmsatzTyp) i.next();
-      if (t.getParent() == null && NAME.equalsIgnoreCase(t.getName()))
+      if (t.getParent() == null && name.equalsIgnoreCase(t.getName()))
         return t;
     }
     return null;
   }
 
-  private static UmsatzTyp anlegen() throws Exception
+  /** Kategorie, die Hibiscus nicht auswertet. */
+  static UmsatzTyp anlegen(String name, String kommentar) throws Exception
   {
     UmsatzTyp t = (UmsatzTyp) Settings.getDBService().createObject(UmsatzTyp.class, null);
-    t.setName(NAME);
+    t.setName(name);
     t.setTyp(UmsatzTyp.TYP_EGAL);
     t.setFlags(UmsatzTyp.FLAG_SKIP_REPORTS);
-    t.setKommentar("Vergibt das Plugin Haushalt an aufgeteilte Umsätze. Es zählen die Kategorien der Teile.");
+    t.setKommentar(kommentar);
     t.store();
     return t;
   }
 
-  private static void setzen(Integer id, UmsatzTyp typ) throws Exception
+  static void setzen(Integer id, UmsatzTyp typ) throws Exception
   {
     DBService db = Settings.getDBService();
     Umsatz u = (Umsatz) db.createObject(Umsatz.class, id.toString());

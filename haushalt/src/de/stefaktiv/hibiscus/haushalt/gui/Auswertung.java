@@ -11,6 +11,7 @@ import java.util.Set;
 
 import de.stefaktiv.hibiscus.haushalt.daten.Datenbank;
 import de.stefaktiv.hibiscus.haushalt.daten.Teil;
+import de.stefaktiv.hibiscus.haushalt.daten.Verknuepfungen;
 import de.willuhn.datasource.rmi.DBIterator;
 import de.willuhn.jameica.hbci.rmi.Umsatz;
 import de.willuhn.jameica.hbci.rmi.UmsatzTyp;
@@ -48,13 +49,15 @@ final class Auswertung
         eltern.put(u.getID(), ((UmsatzTyp) u.getParent()).getID());
     }
     teile = Datenbank.teile();
+    // Steht dieselbe Zahlung auf zwei Konten, zaehlt sie nur einmal
+    Set<Integer> still = Verknuepfungen.lesen().still;
     DBIterator<?> l = UmsatzUtil.getUmsaetze();
     l.addFilter("datum >= ?", java.sql.Date.valueOf(von));
     l.addFilter("datum <= ?", java.sql.Date.valueOf(bis));
     while (l.hasNext())
     {
       Umsatz u = (Umsatz) l.next();
-      if (u.hasFlag(Umsatz.FLAG_NOTBOOKED))
+      if (u.hasFlag(Umsatz.FLAG_NOTBOOKED) || still.contains(Integer.valueOf(u.getID())))
         continue;
       List<Teil> x = teile.get(Integer.valueOf(u.getID()));
       if (x != null)

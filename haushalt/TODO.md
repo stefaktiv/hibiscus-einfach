@@ -14,6 +14,7 @@
 ## Weitere Ideen
 
 - Umbuchungen zwischen eigenen Konten miteinander verknüpfen
+- Kreditkartenabrechnung automatisch mit den einzelnen Kartenzahlungen verknüpfen
 - Weitere Bedingungen für Regeln
 - Belege aus Paperless-ngx zu Umsätzen zuordnen
 - WISO-Ansicht: weitere Blöcke für die Startseite, zum Beispiel Einnahmen und Ausgaben im Monatsvergleich

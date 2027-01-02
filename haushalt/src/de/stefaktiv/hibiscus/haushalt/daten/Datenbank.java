@@ -20,6 +20,7 @@ import java.util.Set;
 
 import de.stefaktiv.hibiscus.haushalt.rechnung.Zeichen;
 import de.stefaktiv.hibiscus.haushalt.rechnung.Partner;
+import de.stefaktiv.hibiscus.haushalt.rechnung.Verbund.Paar;
 import de.willuhn.jameica.hbci.HBCI;
 import de.willuhn.jameica.hbci.rmi.DBSupport;
 import de.willuhn.jameica.hbci.rmi.Umsatz;
@@ -68,7 +69,9 @@ public final class Datenbank
     "CREATE TABLE IF NOT EXISTS haushalt_regel_teil (regel_id INT NOT NULL, nr INT NOT NULL, betrag DECIMAL(12,2),"
       + " kategorie_id VARCHAR(20), notiz VARCHAR(1000), PRIMARY KEY (regel_id, nr))",
     // Umsaetze, die auf Wunsch des Benutzers ungeteilt bleiben
-    "CREATE TABLE IF NOT EXISTS haushalt_ungeteilt (umsatz_id INT NOT NULL PRIMARY KEY)" };
+    "CREATE TABLE IF NOT EXISTS haushalt_ungeteilt (umsatz_id INT NOT NULL PRIMARY KEY)",
+    // Dieselbe Zahlung auf zwei Konten. gruppe = ID der Abbuchung, 0 = soll nicht verknuepft werden. rolle siehe verbund()
+    "CREATE TABLE IF NOT EXISTS haushalt_verbund (umsatz_id INT NOT NULL PRIMARY KEY, gruppe INT NOT NULL, rolle INT NOT NULL)" };
 
   private static final String ZAEHLER_NEU =
       "INSERT INTO haushalt_zaehler (bezeichnung,art,einheit,nummer,abrechnungsmonat,kategorie_id,aktiv,notiz) VALUES (?,?,?,?,?,?,?,?)";
@@ -158,7 +161,7 @@ public final class Datenbank
   private static boolean vorhanden(Statement s)
   {
     // Die zuletzt angelegte Tabelle genuegt als Kennzeichen
-    try (ResultSet rs = s.executeQuery("SELECT COUNT(*) FROM haushalt_ungeteilt"))
+    try (ResultSet rs = s.executeQuery("SELECT COUNT(*) FROM haushalt_verbund"))
     {
       return true;
     }
@@ -498,7 +501,7 @@ public final class Datenbank
   public static List<Buchung> buchungen(LocalDate ab) throws ApplicationException
   {
     List<Buchung> l = liste("SELECT id,konto_id,datum,betrag,empfaenger_name,empfaenger_name2,empfaenger_konto,zweck,zweck2,zweck3,flags,"
-        + "mandateid,creditorid,kommentar FROM umsatz WHERE datum>=? ORDER BY datum,id", rs -> {
+        + "mandateid,creditorid,kommentar,art FROM umsatz WHERE datum>=? ORDER BY datum,id", rs -> {
           if ((rs.getInt("flags") & Umsatz.FLAG_NOTBOOKED) != 0)
             return null;
           Buchung b = new Buchung();
@@ -511,6 +514,7 @@ public final class Datenbank
           b.zweck = (leer(rs.getString("zweck")) + "\n" + leer(rs.getString("zweck2")) + "\n" + leer(rs.getString("zweck3"))).trim();
           b.mandat = rs.getString("mandateid");
           b.glaeubiger = rs.getString("creditorid");
+          b.art = rs.getString("art");
           b.ausTeil = leer(rs.getString("kommentar")).matches("(?s)Teil \\d+ von \\d+ einer aufgeteilten Buchung .*");
           return b;
         }, Date.valueOf(ab));
@@ -697,6 +701,78 @@ public final class Datenbank
   public static Set<Integer> ungeteilt() throws ApplicationException
   {
     return new HashSet<>(liste("SELECT umsatz_id FROM haushalt_ungeteilt", rs -> rs.getInt(1)));
+  }
+
+  // ---------------------------------------------------------------- Dieselbe Zahlung auf zwei Konten
+
+  private static final int ABBUCHUNG = 0;
+  private static final int ZAHLUNG = 1;
+  private static final int EINZAHLUNG = 2;
+
+  /** Je Gruppe die Verknuepfung. Fehlt ein Umsatz, weil er geloescht ist, oder passt die Summe nicht mehr, gilt sie nicht. */
+  public static Map<Integer, Paar> verbund() throws ApplicationException
+  {
+    Map<Integer, Paar> m = new HashMap<>();
+    liste("SELECT v.gruppe,v.rolle,u.id,u.konto_id,u.datum,u.betrag,u.empfaenger_name,u.zweck,u.zweck2,u.zweck3,u.umsatztyp_id FROM haushalt_verbund v"
+        + " JOIN umsatz u ON u.id=v.umsatz_id WHERE v.gruppe>0 ORDER BY u.datum,u.id", rs -> {
+          Buchung b = new Buchung();
+          b.id = rs.getInt(3);
+          b.kontoId = rs.getInt(4);
+          b.datum = rs.getDate(5).toLocalDate();
+          b.betrag = rs.getDouble(6);
+          b.name = leer(rs.getString(7));
+          b.zweck = (leer(rs.getString(8)) + " " + leer(rs.getString(9)) + " " + leer(rs.getString(10))).replaceAll("\\s+", " ").trim();
+          b.kategorieId = rs.getString(11);
+          Paar x = m.computeIfAbsent(rs.getInt(1), k -> new Paar());
+          if (rs.getInt(2) == ABBUCHUNG)
+            x.abbuchung = b;
+          else if (rs.getInt(2) == ZAHLUNG)
+            x.zahlungen.add(b);
+          else
+            x.einzahlung = b;
+          return b;
+        });
+    m.values().removeIf(x -> x.abbuchung == null || x.zahlungen.stream().mapToLong(b -> cent(b.betrag)).sum() != cent(x.abbuchung.betrag));
+    return m;
+  }
+
+  /** Umsaetze, ueber die schon entschieden ist. */
+  public static Set<Integer> verbundIds() throws ApplicationException
+  {
+    Set<Integer> l = new HashSet<>(liste("SELECT umsatz_id FROM haushalt_verbund WHERE gruppe=0", rs -> rs.getInt(1)));
+    for (Paar x : verbund().values())
+      Verknuepfungen.alle(x).forEach(b -> l.add(b.id));
+    return l;
+  }
+
+  public static void verknuepfen(List<Paar> l) throws ApplicationException
+  {
+    gemeinsam(c -> {
+      for (Paar x : l)
+      {
+        for (Buchung b : Verknuepfungen.alle(x))
+        {
+          ausfuehren(c, "DELETE FROM haushalt_verbund WHERE umsatz_id=?", b.id);
+          ausfuehren(c, "INSERT INTO haushalt_verbund (umsatz_id,gruppe,rolle) VALUES (?,?,?)", b.id, x.abbuchung.id,
+              b == x.abbuchung ? ABBUCHUNG : b == x.einzahlung ? EINZAHLUNG : ZAHLUNG);
+        }
+      }
+    });
+  }
+
+  /** Loest die Verknuepfung und merkt sich, dass die Zahlungen nicht zu dieser Abbuchung gehoeren. */
+  public static void verbundLoesen(List<Paar> l) throws ApplicationException
+  {
+    gemeinsam(c -> {
+      for (Paar x : l)
+        for (Buchung b : Verknuepfungen.alle(x))
+        {
+          ausfuehren(c, "DELETE FROM haushalt_verbund WHERE umsatz_id=?", b.id);
+          // Nur die Abbuchung ausnehmen, damit die Zahlung noch zu einer anderen passen kann
+          if (b == x.abbuchung)
+            ausfuehren(c, "INSERT INTO haushalt_verbund (umsatz_id,gruppe,rolle) VALUES (?,0,0)", b.id);
+        }
+    });
   }
 
   /** Alle Regeln mit ihren Teilen. */

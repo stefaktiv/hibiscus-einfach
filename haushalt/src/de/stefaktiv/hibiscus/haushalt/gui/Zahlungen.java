@@ -5,11 +5,13 @@ import java.rmi.RemoteException;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import de.stefaktiv.hibiscus.haushalt.daten.Buchung;
 import de.stefaktiv.hibiscus.haushalt.daten.Datenbank;
 import de.stefaktiv.hibiscus.haushalt.daten.Posten;
+import de.stefaktiv.hibiscus.haushalt.daten.Verknuepfungen;
 import de.stefaktiv.hibiscus.haushalt.rechnung.Abgleich;
 import de.stefaktiv.hibiscus.haushalt.rechnung.Erkennung;
 import de.willuhn.datasource.rmi.ObjectNotFoundException;
@@ -48,13 +50,26 @@ final class Zahlungen
 
   List<Erkennung.Vorschlag> vorschlaege() throws ApplicationException
   {
+    Set<Integer> still;
+    try
+    {
+      still = Verknuepfungen.lesen().still;
+    }
+    catch (ApplicationException e)
+    {
+      throw e;
+    }
+    catch (Exception e)
+    {
+      throw new ApplicationException("Die Verknüpfungen konnten nicht gelesen werden: " + e.getMessage(), e);
+    }
     List<Buchung> frei = new ArrayList<>();
     LocalDate stand = null;
     for (Buchung b : buchungen)
     {
       if (stand == null || b.datum.isAfter(stand))
         stand = b.datum;
-      if (!abgleich.vergeben(b))
+      if (!abgleich.vergeben(b) && !still.contains(b.id))
         frei.add(b);
     }
     return frei.isEmpty() ? List.of() : Erkennung.suchen(frei, Datenbank.eigeneIbans(), stand);

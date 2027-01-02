@@ -17,8 +17,11 @@ import de.stefaktiv.hibiscus.haushalt.daten.Datenbank;
 import de.stefaktiv.hibiscus.haushalt.daten.Regel;
 import de.stefaktiv.hibiscus.haushalt.daten.Splitkategorie;
 import de.stefaktiv.hibiscus.haushalt.daten.Teil;
+import de.stefaktiv.hibiscus.haushalt.daten.Verknuepfungen;
 import de.stefaktiv.hibiscus.haushalt.rechnung.Regelwerk;
 import de.willuhn.jameica.hbci.messaging.ImportMessage;
+import de.willuhn.jameica.hbci.messaging.ObjectChangedMessage;
+import de.willuhn.jameica.hbci.messaging.ObjectMessage;
 import de.willuhn.jameica.hbci.rmi.Umsatz;
 import de.willuhn.jameica.messaging.Message;
 import de.willuhn.jameica.messaging.MessageConsumer;
@@ -43,7 +46,7 @@ public class Automatik implements MessageConsumer
   @Override
   public Class<?>[] getExpectedMessageTypes()
   {
-    return new Class[] { ImportMessage.class };
+    return new Class[] { ImportMessage.class, ObjectChangedMessage.class };
   }
 
   @Override
@@ -55,8 +58,22 @@ public class Automatik implements MessageConsumer
   @Override
   public void handleMessage(Message m)
   {
-    if (((ImportMessage) m).getObject() instanceof Umsatz)
+    if (!(((ObjectMessage) m).getObject() instanceof Umsatz))
+      return;
+    if (m instanceof ImportMessage)
       planen();
+    else
+      nachziehen();
+  }
+
+  private static ScheduledFuture<?> kategorien;
+
+  /** Hat sich eine Kategorie geaendert, kann bei einer verknuepften Zahlung die andere Seite zaehlen. */
+  public static synchronized void nachziehen()
+  {
+    if (kategorien != null)
+      kategorien.cancel(false);
+    kategorien = ARBEITER.schedule(Verknuepfungen::abgleichen, 1, TimeUnit.SECONDS);
   }
 
   static synchronized void planen()
@@ -67,8 +84,11 @@ public class Automatik implements MessageConsumer
       try
       {
         Regelwerk w = anwenden();
-        if (!w.aufteilen.isEmpty())
-          Application.getMessagingFactory().sendMessage(new StatusBarMessage(text(w), StatusBarMessage.TYPE_SUCCESS));
+        int n = Verknuepfungen.nachAbruf();
+        Verknuepfungen.abgleichen();
+        String text = (w.aufteilen.isEmpty() ? "" : text(w) + ". ") + (n == 0 ? "" : n == 1 ? "1 PayPal-Zahlung verknüpft" : n + " PayPal-Zahlungen verknüpft");
+        if (!text.isEmpty())
+          Application.getMessagingFactory().sendMessage(new StatusBarMessage(text.trim(), StatusBarMessage.TYPE_SUCCESS));
       }
       catch (Exception e)
       {

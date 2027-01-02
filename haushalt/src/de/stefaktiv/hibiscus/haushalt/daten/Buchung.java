@@ -14,6 +14,8 @@ public class Buchung
   public String iban;
   public String zweck;
   public String glaeubiger;
+  /** Art der Buchung. */
+  public String art;
   public String mandat;
   /** true, wenn der Umsatz beim Einlesen aus WISO als Teil einer Buchung entstanden ist. */
   public boolean ausTeil;

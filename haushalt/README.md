@@ -1,4 +1,4 @@
-# Hibiscus Haushalt 0.9.0
+# Hibiscus Haushalt 0.10.0
 
 Plugin für Jameica/Hibiscus mit vier Teilen: regelmäßige Zahlungen, Budgets, aufgeteilte Umsätze (Splitbuchungen)
 und Zählerstände (Strom, Einspeisung, Wasser, Gas und andere). Auf Wunsch zeigt es alles in einer Ansicht, die wie WISO Mein
@@ -122,6 +122,21 @@ Für Geschäftskonten gibt es auch das Plugin `hibiscus.paypal`, das die neuere 
   Kontostand früherer Tage nicht. Nach dem Übernehmen rechnet das Plugin die Stände aller Umsätze dieses Kontos neu.
 - Passt der Stand von PayPal nicht zu den abgerufenen Umsätzen, steht das als Warnung im Protokoll des Abrufs.
 - Bezahlst du über PayPal mit Lastschrift, steht die Ausgabe im PayPal-Konto und der Ausgleich als Umbuchung in beiden Konten.
+
+## PayPal-Zahlungen verknüpfen
+
+Was du mit PayPal bezahlst, steht im PayPal-Konto und noch einmal als Abbuchung auf dem Girokonto. „Haushalt > PayPal-Zahlungen
+verknüpfen“ findet zusammengehörige Buchungen und lässt sie in den Auswertungen des Plugins nur einmal zählen.
+
+- **Erkennung:** Gleicher Betrag, Abbuchung höchstens zehn Tage nach der Zahlung, und der Händler steht im Text der Abbuchung. Passen
+  nur Betrag und Datum, fragt das Plugin nach. Eine gemeinsame Nummer liefern Bank und PayPal nicht.
+- **Was zählt:** die Abbuchung mit ihrer Kategorie. Hat nur die PayPal-Zahlung eine Kategorie, zählt diese. Die andere Seite und
+  die Einzahlung bei PayPal bekommen die Kategorie „Verknüpfte Zahlung“, die Hibiscus nicht auswertet.
+- Haben beide Seiten schon eine Kategorie, bleiben beide. In den Auswertungen von Hibiscus selbst zählt die Zahlung dann weiter doppelt.
+- **Automatisch:** Auf Wunsch verknüpft das Plugin nach jedem Abruf, was sicher zusammengehört.
+- In der WISO-Ansicht lassen sich verknüpfte Buchungen aufklappen. Die Suche findet eine Abbuchung auch über den Artikel bei PayPal.
+- **Von Hand:** In der Umsatzliste beide Buchungen markieren, rechte Maustaste, „Dieselbe Zahlung auf zwei Konten“. Das geht auch mit einer
+  Abbuchung für mehrere Zahlungen, zum Beispiel bei einer Kreditkarte, wenn die Summe stimmt.
 
 ## Zählerstände
 

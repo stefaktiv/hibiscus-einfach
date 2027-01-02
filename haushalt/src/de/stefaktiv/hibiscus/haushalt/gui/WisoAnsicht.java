@@ -185,6 +185,7 @@ public final class WisoAnsicht
       hibiscus(v, "Kontoauszüge", "KontoauszugPdfList");
       hibiscus(v, "Konten verwalten", "KontoList");
       hibiscus(v, "Bank-Zugänge", "PassportList");
+      eintrag(v, "PayPal-Zahlungen verknüpfen", x -> GUI.startView(Verknuepfen.class, null));
       eintrag(v, "PayPal einrichten", x -> GUI.startView(PaypalEinrichten.class, null));
       eintrag(v, "Umsätze aus WISO", x -> GUI.startView(WisoUmsaetze.class, null));
       eintrag(null, "Normale Ansicht", x -> aus());

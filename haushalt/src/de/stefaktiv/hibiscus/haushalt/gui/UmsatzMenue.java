@@ -45,6 +45,11 @@ public class UmsatzMenue implements Extension
       ((ContextMenu) e).addItem(new Eintrag("Auf Kategorien aufteilen...", c -> Hilfe.ausfuehren(() -> Aufteilen.oeffnen(umsaetze(c).get(0))),
           "x-office-spreadsheet.png", true));
       ((ContextMenu) e).addMenu(m);
+      ContextMenu v = new ContextMenu();
+      v.setText("Dieselbe Zahlung auf zwei Konten");
+      v.addItem(new Eintrag("Markierte verknüpfen", c -> Hilfe.ausfuehren(() -> Verknuepfen.vonHand(ids(umsaetze(c)))), "list-add.png", false));
+      v.addItem(new Eintrag("Verknüpfung lösen", c -> Hilfe.ausfuehren(() -> Verknuepfen.loesen(ids(umsaetze(c)))), "list-remove.png", false));
+      ((ContextMenu) e).addMenu(v);
     }
     catch (Exception x)
     {

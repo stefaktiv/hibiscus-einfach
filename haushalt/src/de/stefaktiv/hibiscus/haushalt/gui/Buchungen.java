@@ -29,6 +29,8 @@ import de.stefaktiv.hibiscus.haushalt.daten.Buchung;
 import de.stefaktiv.hibiscus.haushalt.daten.Datenbank;
 import de.stefaktiv.hibiscus.haushalt.daten.Splitkategorie;
 import de.stefaktiv.hibiscus.haushalt.daten.Teil;
+import de.stefaktiv.hibiscus.haushalt.daten.Verknuepfungen;
+import de.stefaktiv.hibiscus.haushalt.rechnung.Verbund.Paar;
 import de.stefaktiv.hibiscus.haushalt.rechnung.Verlauf.Zeitraum;
 import de.willuhn.datasource.rmi.DBIterator;
 import de.willuhn.jameica.gui.AbstractView;
@@ -41,11 +43,13 @@ import de.willuhn.jameica.hbci.gui.action.AuslandsUeberweisungNew;
 import de.willuhn.jameica.hbci.gui.action.KontoFetchUmsaetze;
 import de.willuhn.jameica.hbci.gui.action.UmsatzAssign;
 import de.willuhn.jameica.hbci.gui.action.UmsatzDetail;
+import de.willuhn.jameica.hbci.gui.filter.KontoFilter;
 import de.willuhn.jameica.hbci.gui.menus.UmsatzList;
 import de.willuhn.jameica.hbci.messaging.ObjectMessage;
 import de.willuhn.jameica.hbci.rmi.Konto;
 import de.willuhn.jameica.hbci.rmi.Umsatz;
 import de.willuhn.jameica.hbci.rmi.UmsatzTyp;
+import de.willuhn.jameica.hbci.server.KontoUtil;
 import de.willuhn.jameica.hbci.server.UmsatzTypUtil;
 import de.willuhn.jameica.messaging.Message;
 import de.willuhn.jameica.messaging.MessageConsumer;
@@ -53,13 +57,13 @@ import de.willuhn.jameica.system.Application;
 import de.willuhn.logging.Logger;
 import de.willuhn.util.ApplicationException;
 
-/** Umsaetze eines Kontos oder aller Konten. Aufgeteilte lassen sich aufklappen. */
+/** Umsaetze eines Kontos oder aller Konten. Aufgeteilte und verknuepfte lassen sich aufklappen. */
 public class Buchungen extends AbstractView
 {
   private static final String[] SPALTEN = { "Wertstellung", "Empfänger/Auftraggeber", "Verwendungszweck", "Kategorie", "Betrag", "Stand" };
   private static final int[] BREITEN = { 115, 220, 200, 190, 100, 105 };
   private static final int ZWECK = 2;
-  private static final String[] EINTRAEGE = { "Alle Einträge", "Ohne Kategorie", "Splitbuchungen" };
+  private static final String[] EINTRAEGE = { "Alle Einträge", "Ohne Kategorie", "Splitbuchungen", "Verknüpfte Zahlungen" };
   private static final String ZEITRAUM = "buchungen.zeitraum";
 
   /** Was eingestellt ist. Jameica gibt es beim Zurueckkommen aus den Details wieder mit. */
@@ -89,6 +93,8 @@ public class Buchungen extends AbstractView
   private List<Buchung> sichtbar = new ArrayList<>();
   private Map<Integer, List<Teil>> teile = new HashMap<>();
   private Map<String, String> namen = new HashMap<>();
+  private Verknuepfungen verbund;
+  private final Map<Integer, String> kontonamen = new HashMap<>();
   /** Kategorien, die Hibiscus nur ueber einen Suchbegriff zuordnet. Das kostet je Umsatz Zeit. */
   private final Map<Integer, String> gesucht = new HashMap<>();
   private boolean muster;
@@ -232,6 +238,10 @@ public class Buchungen extends AbstractView
     if (bis != null)
       alle.removeIf(b -> b.valuta.isAfter(bis));
     teile = Datenbank.teile();
+    verbund = Verknuepfungen.lesen();
+    kontonamen.clear();
+    for (Konto x : KontoUtil.getKonten(KontoFilter.ALL))
+      kontonamen.put(Integer.valueOf(x.getID()), Startseite.name(x));
     namen = Aufteilen.namen();
     gesucht.clear();
     muster = false;
@@ -256,12 +266,19 @@ public class Buchungen extends AbstractView
       sichtbar = new ArrayList<>();
       double ein = 0;
       double aus = 0;
+      int doppelt = 0;
       for (Buchung b : alle)
       {
         List<Teil> t = teile.get(b.id);
-        if (art == 2 && t == null || art == 1 && !ohneKategorie(b, t) || !s.isEmpty() && !passt(b, t, s))
+        if (art == 2 && t == null || art == 3 && !verbund.paare.containsKey(b.id) || art == 1 && !ohneKategorie(b, t) || !s.isEmpty() && !passt(b, t, s))
           continue;
         sichtbar.add(b);
+        // Ueber alle Konten zaehlt eine verknuepfte Zahlung nur einmal
+        if (w.konto == null && verbund.still.contains(b.id))
+        {
+          doppelt++;
+          continue;
+        }
         if (b.betrag > 0)
           ein += b.betrag;
         else
@@ -269,7 +286,7 @@ public class Buchungen extends AbstractView
       }
       ordnen();
       summe.setText(sichtbar.size() + (sichtbar.size() == 1 ? " Buchung" : " Buchungen") + "     Einnahmen " + Hilfe.euro(ein) + "     Ausgaben " + Hilfe.euro(aus)
-          + "     Summe " + Hilfe.euro(ein + aus));
+          + "     Summe " + Hilfe.euro(ein + aus) + (doppelt == 0 ? "" : "     (ohne " + doppelt + " verknüpfte, die schon auf einem anderen Konto zählen)"));
     });
   }
 
@@ -284,7 +301,18 @@ public class Buchungen extends AbstractView
     if (t != null)
       for (Teil y : t)
         x += "\n" + namen.get(y.kategorieId) + "\n" + Hilfe.leer(y.notiz) + "\n" + Hilfe.euro(y.cent / 100.0);
+    for (Buchung y : andere(b))
+      x += "\n" + y.name + "\n" + y.zweck;
     return x.toLowerCase(Locale.GERMANY).contains(s);
+  }
+
+  /** Die Umsaetze auf dem anderen Konto, die dieselbe Zahlung sind. */
+  private List<Buchung> andere(Buchung b)
+  {
+    Paar x = verbund.paare.get(b.id);
+    List<Buchung> l = x == null ? new ArrayList<>() : Verknuepfungen.alle(x);
+    l.removeIf(y -> y.id == b.id);
+    return l;
   }
 
   private String kategorie(Buchung b)
@@ -352,7 +380,18 @@ public class Buchungen extends AbstractView
     TreeItem oben = i.getParentItem();
     if (oben != null)
     {
-      Teil t = teile.get(((Buchung) oben.getData()).id).get(e.index);
+      Buchung ganz = (Buchung) oben.getData();
+      List<Teil> l = teile.getOrDefault(ganz.id, List.of());
+      if (e.index >= l.size())
+      {
+        Buchung x = andere(ganz).get(e.index - l.size());
+        i.setData(ganz);
+        i.setText(new String[] { Hilfe.DATUM.format(x.datum), x.name, kontonamen.getOrDefault(x.kontoId, "") + ": " + x.zweck,
+            verbund.still.contains(x.id) ? "zählt nicht mit" : namen.getOrDefault(x.kategorieId, "(ohne Kategorie)"), Hilfe.euro(x.betrag), "" });
+        i.setForeground(Color.COMMENT.getSWTColor());
+        return;
+      }
+      Teil t = l.get(e.index);
       i.setData(oben.getData());
       i.setText(new String[] { "", "", Hilfe.leer(t.notiz), namen.getOrDefault(t.kategorieId, "(ohne Kategorie)"), Hilfe.euro(t.cent / 100.0), "" });
       i.setForeground(Color.COMMENT.getSWTColor());
@@ -368,8 +407,9 @@ public class Buchungen extends AbstractView
       i.setForeground(Color.COMMENT.getSWTColor());
       i.setFont(Font.ITALIC.getSWTFont());
     }
-    if (teile.containsKey(b.id))
-      i.setItemCount(teile.get(b.id).size());
+    int unten = teile.getOrDefault(b.id, List.of()).size() + andere(b).size();
+    if (unten > 0)
+      i.setItemCount(unten);
   }
 
   private static Umsatz umsatz(Buchung b) throws Exception
