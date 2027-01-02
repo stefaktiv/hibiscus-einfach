@@ -130,7 +130,7 @@ public final class WisoUebernahme
             m.setPercentComplete((int) (100L * fertig / a.eintraege.size()));
         }
         if (a.endstand != null)
-          salden(konto, a.endstand);
+          salden(konto, a.endstand, null);
         // Eigene Verbindung, deshalb unmittelbar vor dem Abschluss
         Datenbank.aufteilen(teile);
         konto.transactionCommit();
@@ -151,8 +151,12 @@ public final class WisoUebernahme
     }
   }
 
-  /** PayPal nennt nur den heutigen Stand. Mit den neuen Umsaetzen aendert sich deshalb auch der Stand der vorhandenen. */
-  private static void salden(Konto konto, long stand) throws Exception
+  /**
+   * PayPal und Amazon Visa nennen nur den heutigen Stand. Mit den neuen Umsaetzen aendert sich deshalb auch der Stand der vorhandenen.
+   *
+   * @param ab frueheste Buchung, deren Stand gerechnet wird, oder null fuer alle.
+   */
+  public static void salden(Konto konto, long stand, java.time.LocalDate ab) throws Exception
   {
     List<Umsatz> l = new ArrayList<>();
     for (DBIterator<?> i = konto.getUmsaetze(); i.hasNext();)
@@ -167,6 +171,8 @@ public final class WisoUebernahme
     l.sort((x, y) -> java.util.Arrays.compare(ort.get(y), ort.get(x)));
     for (Umsatz u : l)
     {
+      if (ab != null && u.getDatum().before(Date.valueOf(ab)))
+        break;
       if (Math.round(u.getSaldo() * 100) != stand)
       {
         u.setSaldo(stand / 100.0);

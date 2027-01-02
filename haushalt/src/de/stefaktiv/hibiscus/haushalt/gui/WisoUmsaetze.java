@@ -15,6 +15,7 @@ import de.stefaktiv.hibiscus.haushalt.daten.Buchung;
 import de.stefaktiv.hibiscus.haushalt.daten.Datenbank;
 import de.stefaktiv.hibiscus.haushalt.daten.Splitkategorie;
 import de.stefaktiv.hibiscus.haushalt.daten.WisoUebernahme;
+import de.stefaktiv.hibiscus.haushalt.karte.Kartenzugang;
 import de.stefaktiv.hibiscus.haushalt.paypal.Zugang;
 import de.stefaktiv.hibiscus.haushalt.rechnung.Csv;
 import de.stefaktiv.hibiscus.haushalt.rechnung.Pfade;
@@ -88,7 +89,7 @@ public class WisoUmsaetze extends AbstractView
         for (Qif.Satz q : saetze)
           q.code = WisoAbgleich.code(q.zweck);
       // Ohne Abruf ist der Stand noch nicht bekannt
-      Long stand = paypal() && konto.getSaldoDatum() != null && !umsaetze.isEmpty() ? Math.round(konto.getSaldo() * 100) : null;
+      Long stand = gerechnet() && konto.getSaldoDatum() != null && !umsaetze.isEmpty() ? Math.round(konto.getSaldo() * 100) : null;
       abgleich = new WisoAbgleich(saetze, umsaetze, bis, wisoAnfang, stand);
       kategorien = WisoUebernahme.neueKategorien(abgleich);
     }
@@ -117,8 +118,8 @@ public class WisoUmsaetze extends AbstractView
     /** Was die Bank noch liefern kann, soll auch von dort kommen. Sonst wird es beim Abruf doppelt. */
     private LocalDate grenze(List<Qif.Satz> saetze) throws Exception
     {
-      // PayPal-Zahlungen erkennt der naechste Abruf am Transaktionscode wieder
-      if (offline() || paypal())
+      // Zahlungen ueber PayPal und Amazon Visa erkennt der naechste Abruf wieder
+      if (offline() || gerechnet())
         return saetze.get(saetze.size() - 1).datum;
       Date d = konto.getSaldoDatum();
       LocalDate abruf = d == null ? LocalDate.now() : new Date(d.getTime()).toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
@@ -128,6 +129,12 @@ public class WisoUmsaetze extends AbstractView
     boolean paypal()
     {
       return Zugang.zustaendig(konto);
+    }
+
+    /** Nur der heutige Stand kommt vom Anbieter, die Staende der einzelnen Umsaetze rechnet das Plugin. */
+    boolean gerechnet()
+    {
+      return paypal() || Kartenzugang.zustaendig(konto);
     }
 
     boolean offline() throws Exception
@@ -613,7 +620,7 @@ public class WisoUmsaetze extends AbstractView
   private static void kontostand(LabelGroup g, Stand s)
   {
     WisoAbgleich a = s.abgleich;
-    String bank = a.endstand != null ? "PayPal" : "Bank";
+    String bank = a.endstand == null ? "Bank" : s.paypal() ? "PayPal" : "Zinia";
     String text = "Kontostand vor der ersten Buchung: " + Hilfe.euro(a.anfang) + ". ";
     boolean fehler = false;
     if (!a.geprueft)

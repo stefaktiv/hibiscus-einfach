@@ -1,8 +1,8 @@
-# Hibiscus Haushalt 0.12.0
+# Hibiscus Haushalt 0.13.0
 
 Plugin für Jameica/Hibiscus mit vier Teilen: regelmäßige Zahlungen, Budgets, aufgeteilte Umsätze (Splitbuchungen)
 und Zählerstände (Strom, Einspeisung, Wasser, Gas und andere). Auf Wunsch zeigt es alles in einer Ansicht, die wie WISO Mein
-Geld aufgebaut ist. PayPal-Konten lassen sich abrufen. Umsätze und Zählerstände aus WISO Mein Geld lassen sich übernehmen.
+Geld aufgebaut ist. PayPal-Konten und die Amazon Visa lassen sich abrufen. Umsätze und Zählerstände aus WISO Mein Geld lassen sich übernehmen.
 Lizenz: GPL-2.0-or-later, Copyright (c) 2026 stefaktiv. Was noch fehlt, steht in der [To-do-Liste](TODO.md).
 
 WISO Mein Geld ist ein Produkt der Buhl Data Service GmbH. Das Plugin stammt nicht von dort und hat mit dem Hersteller nichts zu tun.
@@ -18,7 +18,7 @@ Eine ältere Version des Plugins ersetzt du genauso. Deine Daten bleiben erhalte
 Beim ersten Start legt das Plugin eigene Tabellen in der Hibiscus-Datenbank an. Ihre Namen beginnen mit `haushalt_`. Der
 Datenbank-Benutzer braucht dafür die Rechte CREATE und REFERENCES, auch beim Wechsel von einer älteren Version.
 In die Tabellen von Hibiscus schreibt das Plugin, wenn du Umsätze aus WISO übernimmst, für die Kategorie „Splitbuchung“
-bei aufgeteilten Umsätzen und beim Abruf von PayPal. Der Block eines Kontos in der WISO-Ansicht ist die „Gruppe“ des Kontos in Hibiscus.
+bei aufgeteilten Umsätzen und beim Abruf von PayPal und Amazon Visa. Der Block eines Kontos in der WISO-Ansicht ist die „Gruppe“ des Kontos in Hibiscus.
 
 ## WISO-Ansicht
 
@@ -143,6 +143,30 @@ verknüpfen“ findet zusammengehörige Buchungen und lässt sie in den Auswertu
 - In der WISO-Ansicht lassen sich verknüpfte Buchungen aufklappen. Die Suche findet eine Abbuchung auch über den Artikel bei PayPal.
 - **Von Hand:** In der Umsatzliste beide Buchungen markieren, rechte Maustaste, „Dieselbe Zahlung auf zwei Konten“. Das geht auch mit einer
   Abbuchung für mehrere Zahlungen, zum Beispiel bei einer Kreditkarte, wenn die Summe stimmt.
+
+## Amazon Visa
+
+Das Plugin ruft Stand und Umsätze der Amazon Visa ab. Herausgeber ist Openbank (Santander), die App heißt Openbank Pay und hieß bis
+Februar 2026 Zinia.
+
+1. „Haushalt > Amazon Visa einrichten“ öffnen, E-Mail-Adresse und 4-stellige PIN von Openbank Pay eintragen.
+2. „Anmelden und Karten suchen“ wählen. Das Plugin zeigt die Karten mit ihrem Stand.
+3. Neues Konto anlegen oder ein vorhandenes auswählen, zum Beispiel ein Offline-Konto mit Umsätzen aus WISO. Dann „Speichern“.
+4. Umsätze abrufen wie bei jedem anderen Konto.
+
+- **Inoffiziell:** Die Bank bietet für andere Programme keine Schnittstelle an. Das Plugin nutzt dieselbe wie ihre Internetseite. Ändert
+  die Bank etwas, kann der Abruf ausfallen. Mit einer echten Karte ist er noch nicht erprobt.
+- **PIN:** Jameica speichert sie nur auf Wunsch, verschlüsselt auf dem Rechner. Sonst fragt das Plugin bei jedem Abruf. Lehnt die Bank die
+  Anmeldung ab, vergisst das Plugin die gespeicherte PIN, damit weitere Abrufe den Zugang nicht sperren.
+- **SMS:** Umsätze, die älter als 90 Tage sind, gibt die Bank erst nach einem Code per SMS heraus. Vorgeschlagen wird deshalb ein
+  späterer Beginn. Ein früherer lässt sich jederzeit eintragen, der nächste Abruf holt die älteren Umsätze nach.
+- **Vorgemerkte Umsätze** kommen mit. Sie werden beim Buchen aktualisiert und verschwinden, wenn die Bank sie nicht bucht. Im Stand
+  des Kontos sind sie nicht enthalten.
+- Doppelte Umsätze verhindert die Nummer der Bank. Umsätze ohne Nummer, zum Beispiel aus WISO, gelten als dieselbe Zahlung, wenn der
+  Betrag gleich ist und höchstens drei Tage dazwischenliegen.
+- Die Bank nennt nur den heutigen Stand. Die Stände der einzelnen Umsätze im abgerufenen Zeitraum rechnet das Plugin daraus zurück.
+- Bekommst du eine neue Karte mit anderen Endziffern, suche sie mit „Anmelden und Karten suchen“ und wähle sie beim selben Konto aus.
+- Die Abbuchung vom Girokonto lässt sich von Hand mit den Kartenzahlungen verknüpfen, siehe „PayPal-Zahlungen verknüpfen“.
 
 ## Zählerstände
 
