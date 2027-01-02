@@ -1,8 +1,8 @@
-# Hibiscus Haushalt 0.7.0
+# Hibiscus Haushalt 0.8.0
 
 Plugin für Jameica/Hibiscus mit vier Teilen: regelmäßige Zahlungen, Budgets, aufgeteilte Umsätze (Splitbuchungen)
 und Zählerstände (Strom, Einspeisung, Wasser, Gas und andere). Auf Wunsch zeigt es alles in einer Ansicht, die wie WISO Mein
-Geld aufgebaut ist. Umsätze und Zählerstände aus WISO Mein Geld lassen sich übernehmen.
+Geld aufgebaut ist. PayPal-Konten lassen sich abrufen. Umsätze und Zählerstände aus WISO Mein Geld lassen sich übernehmen.
 Lizenz: GPL-2.0-or-later, Copyright (c) 2026 stefaktiv. Was noch fehlt, steht in der [To-do-Liste](TODO.md).
 
 WISO Mein Geld ist ein Produkt der Buhl Data Service GmbH. Das Plugin stammt nicht von dort und hat mit dem Hersteller nichts zu tun.
@@ -17,8 +17,8 @@ Eine ältere Version des Plugins ersetzt du genauso. Deine Daten bleiben erhalte
 
 Beim ersten Start legt das Plugin eigene Tabellen in der Hibiscus-Datenbank an. Ihre Namen beginnen mit `haushalt_`. Der
 Datenbank-Benutzer braucht dafür die Rechte CREATE und REFERENCES, auch beim Wechsel von einer älteren Version.
-In die Tabellen von Hibiscus schreibt das Plugin, wenn du Umsätze aus WISO übernimmst, und für die Kategorie „Splitbuchung“
-bei aufgeteilten Umsätzen. Der Block eines Kontos in der WISO-Ansicht ist die „Gruppe“ des Kontos in Hibiscus.
+In die Tabellen von Hibiscus schreibt das Plugin, wenn du Umsätze aus WISO übernimmst, für die Kategorie „Splitbuchung“
+bei aufgeteilten Umsätzen und beim Abruf von PayPal. Der Block eines Kontos in der WISO-Ansicht ist die „Gruppe“ des Kontos in Hibiscus.
 
 ## WISO-Ansicht
 
@@ -92,6 +92,29 @@ einer Versicherung.
 - Die Spalte erscheint mit der ersten Aufteilung. Hast du die Spalten der Umsatzliste umgestellt, musst du das einmal wiederholen.
 - Wird ein Umsatz in Hibiscus gelöscht, ist auch seine Aufteilung weg. Ändert sich sein Betrag, zählt sie erst wieder, wenn die
   Summe stimmt.
+
+## PayPal
+
+Das Plugin ruft Stand und Umsätze eines PayPal-Kontos ab, in ein eigenes Konto in Hibiscus. Es nutzt die ältere Schnittstelle mit
+API-Benutzername, API-Passwort und Signatur. PayPal führt sie als veraltet und schaltet sie nicht für jedes Privatkonto frei.
+Für Geschäftskonten gibt es auch das Plugin `hibiscus.paypal`, das die neuere Schnittstelle nutzt.
+
+1. „Haushalt > PayPal einrichten“ öffnen. Dort steht, wie du an die drei Zugangswerte kommst. Hast du sie schon für ein anderes
+   Programm erzeugt, gelten sie auch hier.
+2. Werte eintragen und „Verbindung testen“ wählen.
+3. „Neues Konto anlegen“ stehen lassen oder ein Offline-Konto auswählen, in dem schon PayPal-Umsätze stehen. Dann „Speichern“.
+4. Umsätze abrufen wie bei jedem anderen Konto. „Alle Konten abrufen“ nimmt PayPal mit.
+
+- Jameica speichert die Zugangsdaten verschlüsselt auf dem Rechner, nicht in der Datenbank. Auf einem zweiten Rechner gibst du sie
+  noch einmal ein. Löschst du das Konto, lösche vorher auch die Zugangsdaten.
+- Gebucht wird der Betrag nach Abzug der PayPal-Gebühr. Die Gebühr steht im Verwendungszweck.
+- Bei Zahlungen in fremder Währung zählt die Umrechnung in Euro. Name und fremder Betrag stehen dabei.
+- Offene, abgelehnte und nur reservierte Zahlungen kommen nicht mit. Sobald PayPal sie bucht, holt das Plugin sie nach, bis 30 Tage
+  vor dem letzten Abruf.
+- Doppelte Umsätze verhindert der Transaktionscode. Umsätze ohne Code, zum Beispiel aus WISO, gelten als dieselbe Zahlung, wenn der
+  Betrag gleich ist und höchstens drei Tage dazwischenliegen.
+- Passt der Stand von PayPal nicht zu den abgerufenen Umsätzen, steht das als Warnung im Protokoll des Abrufs.
+- Bezahlst du über PayPal mit Lastschrift, steht die Ausgabe im PayPal-Konto und der Ausgleich als Umbuchung in beiden Konten.
 
 ## Zählerstände
 

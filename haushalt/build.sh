@@ -18,6 +18,7 @@ javac --release 17 -nowarn -encoding UTF-8 -d bin/test -cp "bin/klassen:$CP" tes
 java -cp "bin/test:bin/klassen:$CP" RechnungTest
 java -cp "bin/test:bin/klassen:$CP" PostenTest
 java -cp "bin/test:bin/klassen:$CP" WisoTest
+java -cp "bin/test:bin/klassen:$CP" PaypalTest
 cp LICENSE bin/klassen/
 jar cf dist/hibiscus.haushalt/hibiscus.haushalt.jar -C bin/klassen .
 cp plugin.xml LICENSE README.md TODO.md dist/hibiscus.haushalt/
@@ -25,6 +26,6 @@ cp plugin.xml LICENSE README.md TODO.md dist/hibiscus.haushalt/
 
 SRC="dist/hibiscus.haushalt-$VERSION-src"
 mkdir -p "$SRC"
-cp -r src test plugin.xml build.sh README.md LICENSE "$SRC/"
+cp -r src test plugin.xml build.sh README.md TODO.md LICENSE "$SRC/"
 (cd dist && jar cfM "$NAME-src.zip" "hibiscus.haushalt-$VERSION-src")
 rm -rf "$SRC" bin
