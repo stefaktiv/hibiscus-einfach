@@ -1,4 +1,4 @@
-# Hibiscus Haushalt 0.8.1
+# Hibiscus Haushalt 0.9.0
 
 Plugin für Jameica/Hibiscus mit vier Teilen: regelmäßige Zahlungen, Budgets, aufgeteilte Umsätze (Splitbuchungen)
 und Zählerstände (Strom, Einspeisung, Wasser, Gas und andere). Auf Wunsch zeigt es alles in einer Ansicht, die wie WISO Mein
@@ -25,9 +25,11 @@ bei aufgeteilten Umsätzen und beim Abruf von PayPal. Der Block eines Kontos in 
 Oben im Menü „WISO-Ansicht > WISO-Ansicht öffnen“ oder Alt+W. Nach einem Neustart erscheint sie von selbst wieder, bis du links
 auf „Normale Ansicht“ klickst. An Hibiscus ändert sie nichts, nur die Leiste links ist eine andere.
 
-- **Konten:** Die Startseite zeigt alle Konten in Blöcken mit Stand und Summe. Ein Klick auf ein Konto öffnet seine Buchungen. Mit
-  der rechten Maustaste auf dem Konto kommt es in einen anderen oder einen neuen Block. Das Symbol rechts oben im Block verschiebt
+- **Übersicht:** Die Startseite zeigt die Konten in Blöcken mit Stand und Summe. Ein Klick auf ein Konto öffnet seine Buchungen.
+  „Kontenblock hinzufügen“ legt einen Block mit ausgewählten Konten an. Das Symbol rechts oben im Block ändert die Konten, verschiebt
   ihn oder benennt ihn um.
+- **Ausblenden:** „Konten ausblenden“ nimmt Konten aus der WISO-Ansicht und auf Wunsch auch aus dem Abruf. Dafür schaltet das Plugin
+  in den Synchronisierungsoptionen dieser Konten Saldo und Umsätze ab. Blendest du sie wieder ein, gilt die alte Einstellung.
 - **Kontosaldenverlauf:** Ein Block zeigt den gemeinsamen Stand ausgewählter Konten über die Zeit. Konten, Zeitraum und Name stellst
   du über das Symbol rechts oben ein. „Saldenverlauf hinzufügen“ legt weitere an. Der Verlauf ist vom heutigen Stand aus
   zurückgerechnet. Fehlen Umsätze, zum Beispiel bei einem Depot, gilt für die ganze Zeit der heutige Stand.
@@ -115,6 +117,9 @@ Für Geschäftskonten gibt es auch das Plugin `hibiscus.paypal`, das die neuere 
   vor dem letzten Abruf.
 - Doppelte Umsätze verhindert der Transaktionscode. Umsätze ohne Code, zum Beispiel aus WISO, gelten als dieselbe Zahlung, wenn der
   Betrag gleich ist und höchstens drei Tage dazwischenliegen.
+- **Umsätze aus WISO:** Dieselbe Zahlung erkennt das Plugin am Transaktionscode, auch wenn WISO die Gebühr getrennt bucht.
+  Automatische Ausgleichsbuchungen von WISO übernimmt es mit. PayPal liefert nicht jede Bewegung, und ohne den Ausgleich stimmt der
+  Kontostand früherer Tage nicht. Nach dem Übernehmen rechnet das Plugin die Stände aller Umsätze dieses Kontos neu.
 - Passt der Stand von PayPal nicht zu den abgerufenen Umsätzen, steht das als Warnung im Protokoll des Abrufs.
 - Bezahlst du über PayPal mit Lastschrift, steht die Ausgabe im PayPal-Konto und der Ausgleich als Umbuchung in beiden Konten.
 

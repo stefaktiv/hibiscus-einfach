@@ -21,6 +21,8 @@ public class Buchung
   public LocalDate valuta;
   public double saldo;
   public String referenz;
+  /** Transaktionscode, bei PayPal eindeutig. */
+  public String code;
   /** true, wenn die Kategorie nicht nur ueber eine Regel zugeordnet ist. */
   public boolean kategorieFest;
   /** true, wenn der Umsatz im Plugin aufgeteilt ist. */

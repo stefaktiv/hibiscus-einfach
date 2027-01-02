@@ -13,6 +13,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import de.stefaktiv.hibiscus.haushalt.daten.Buchung;
 
@@ -130,6 +132,8 @@ public final class WisoAbgleich
   private final TreeMap<LocalDate, Long> bankstand = new TreeMap<>();
   private final List<Buchung> umsaetze;
   private final Long wisoAnfang;
+  /** Heutiger Stand in Cent, wenn die Staende der einzelnen Umsaetze nur daraus gerechnet sind wie bei PayPal. Sonst null. */
+  public final Long endstand;
 
   /**
    * @param saetze Buchungen aus WISO, die aelteste zuerst.
@@ -139,7 +143,14 @@ public final class WisoAbgleich
    */
   public WisoAbgleich(List<Qif.Satz> saetze, List<Buchung> umsaetze, LocalDate bis, Long wisoAnfang)
   {
+    this(saetze, umsaetze, bis, wisoAnfang, null);
+  }
+
+  /** @param endstand siehe {@link #endstand}. Es gibt dann keine Staende der Bank, an denen sich einzelne Tage pruefen lassen. */
+  public WisoAbgleich(List<Qif.Satz> saetze, List<Buchung> umsaetze, LocalDate bis, Long wisoAnfang, Long endstand)
+  {
     this.umsaetze = umsaetze;
+    this.endstand = endstand;
     for (Qif.Satz s : saetze)
       eintraege.add(new Eintrag(s));
     zuordnen();
@@ -153,7 +164,8 @@ public final class WisoAbgleich
         e.status = Status.AUFTEILEN;
     }
     this.wisoAnfang = wisoAnfang;
-    bankpruefung();
+    if (endstand == null)
+      bankpruefung();
     kontostand(wisoAnfang);
   }
 
@@ -164,17 +176,96 @@ public final class WisoAbgleich
 
   // ---------------------------------------------------------------- Zuordnung
 
+  /** WISO bucht damit einen Unterschied zum gemeldeten Kontostand aus, den keine Buchung erklaert. */
+  public static boolean ausgleich(Qif.Satz s)
+  {
+    return s.zweck.startsWith("Automatische Ausgleichsbuchung");
+  }
+
+  /** Transaktionscode von PayPal. WISO schreibt ihn ohne Abstand zwischen Status und Art. */
+  public static String code(String zweck)
+  {
+    Matcher m = CODE.matcher(zweck);
+    while (m.find())
+      if (m.group().chars().filter(Character::isDigit).count() >= 3 && m.group().chars().anyMatch(Character::isLetter))
+        return m.group();
+    return null;
+  }
+
+  private static final Pattern CODE = Pattern.compile("(?<![0-9A-Z])[0-9A-Z]{17}(?=[A-ZÄÖÜ]?[a-zäöü]|[^0-9A-Za-zÄÖÜäöü]|$)");
+
+  /** Umsaetze im Zeitraum der Datei, zu denen WISO keine Buchung hat. */
+  public List<Buchung> nurHibiscus()
+  {
+    LocalDate von = eintraege.get(0).satz.datum;
+    LocalDate bis = eintraege.get(eintraege.size() - 1).satz.datum;
+    Set<Buchung> da = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+    for (Eintrag e : eintraege)
+    {
+      da.add(e.umsatz);
+      da.addAll(e.einzeln);
+    }
+    List<Buchung> l = new ArrayList<>();
+    for (Buchung b : umsaetze)
+      if (!da.contains(b) && !b.datum.isBefore(von) && !b.datum.isAfter(bis))
+        l.add(b);
+    return l;
+  }
+
+  /** Gleicher Transaktionscode. WISO trennt Zahlung und Gebuehr, PayPal bucht beides in einer Summe. */
+  private void codes(Map<Long, List<Buchung>> frei)
+  {
+    Map<String, List<Eintrag>> wiso = new HashMap<>();
+    for (Eintrag e : eintraege)
+      if (e.satz.code != null)
+        wiso.computeIfAbsent(e.satz.code, k -> new ArrayList<>()).add(e);
+    if (wiso.isEmpty())
+      return;
+    Map<String, List<Buchung>> da = new HashMap<>();
+    for (Buchung b : umsaetze)
+      if (b.code != null && wiso.containsKey(b.code))
+        da.computeIfAbsent(b.code, k -> new ArrayList<>()).add(b);
+    for (Map.Entry<String, List<Buchung>> x : da.entrySet())
+    {
+      List<Eintrag> l = wiso.get(x.getKey());
+      for (Buchung b : x.getValue())
+      {
+        List<Eintrag> treffer = new ArrayList<>();
+        for (Eintrag e : l)
+          if (e.status == null && treffer.isEmpty() && e.satz.cent == cent(b.betrag))
+            treffer.add(e);
+        if (treffer.isEmpty())
+        {
+          l.stream().filter(e -> e.status == null).forEach(treffer::add);
+          if (treffer.stream().mapToLong(e -> e.satz.cent).sum() != cent(b.betrag))
+            continue;
+          // Die Zahlung selbst traegt die Kategorie, nicht die Gebuehr
+          treffer.sort((p, q) -> Long.compare(Math.abs(q.satz.cent), Math.abs(p.satz.cent)));
+        }
+        if (treffer.isEmpty())
+          continue;
+        frei.get(cent(b.betrag)).remove(b);
+        treffer.forEach(e -> e.status = Status.DA);
+        treffer.get(0).umsatz = b;
+      }
+    }
+  }
+
   private void zuordnen()
   {
     Map<Long, List<Buchung>> frei = new HashMap<>();
     for (Buchung b : umsaetze)
       frei.computeIfAbsent(cent(b.betrag), k -> new ArrayList<>()).add(b);
+    codes(frei);
     // Vom sicheren zum unsicheren Treffer
     for (int stufe = 0; stufe < 4; ++stufe)
     {
       for (Eintrag e : eintraege)
       {
         if (e.status != null)
+          continue;
+        // Ein Ausgleich darf keiner echten Zahlung den Umsatz wegnehmen
+        if (endstand != null && (stufe == 1 || stufe == 2) && ausgleich(e.satz))
           continue;
         Buchung b = suchen(frei, e.satz, stufe);
         if (b != null)
@@ -458,7 +549,7 @@ public final class WisoAbgleich
     TreeMap<LocalDate, List<Eintrag>> neu = new TreeMap<>();
     Set<LocalDate> tage = new HashSet<>();
     // Ohne Kontostand der Bank steht in jedem Umsatz 0
-    geprueft = umsaetze.stream().anyMatch(b -> cent(b.saldo) != 0);
+    geprueft = endstand != null || umsaetze.stream().anyMatch(b -> cent(b.saldo) != 0);
     for (Buchung b : umsaetze)
       alt.computeIfAbsent(b.datum, k -> new ArrayList<>()).add(b);
     for (Eintrag e : eintraege)
@@ -479,7 +570,15 @@ public final class WisoAbgleich
         summe[i] += cent(b.betrag);
       for (Eintrag e : neu.getOrDefault(l.get(i), List.of()))
         summe[i] += e.satz.cent;
-      if (geprueft && alt.containsKey(l.get(i)))
+      if (endstand != null)
+      {
+        if (i == l.size() - 1)
+        {
+          bekannt[i] = endstand;
+          letzter = i;
+        }
+      }
+      else if (geprueft && alt.containsKey(l.get(i)))
       {
         bekannt[i] = tagesende(alt.get(l.get(i))) + (l.get(i).equals(alt.firstKey()) ? ersterTag : 0);
         letzter = i;

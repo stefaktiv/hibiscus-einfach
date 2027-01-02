@@ -205,6 +205,23 @@ public class WisoTest
     ganz.geteilt = true;
     w = new WisoAbgleich(l, List.of(b("2020-01-01", 80, "Anfang", 80), ganz), d("2026-01-01"), null);
     gleich("schon aufgeteilt", 2L, w.anzahl(Status.DA));
+    // PayPal: Gebuehr getrennt, Ausgleichsbuchung, Stand nur von heute
+    gleich("Code", "9AB12345678901234", WisoAbgleich.code("max@example.orgCompleted9AB12345678901234Gebühren"));
+    gleich("Code vor Temporary", "7XY12345Z67890123", WisoAbgleich.code("Removed7XY12345Z67890123Temporary Hold"));
+    gleich("kein Code", null, WisoAbgleich.code("DE12345678901234567890 ABCDEFGHIJKLMNOPQ"));
+    l = Qif.lesen("!Type:Bank\n" + q("01.01.2024", "100,00", "Alt") + q("17.01.2024", "-0,80", "Max") + q("17.01.2024", "20,00", "Max") + q("05.02.2024", "-6,50", "Ausgleich") + q("06.02.2024", "-5,00", "Laden"));
+    for (Qif.Satz x : l)
+    {
+      if (x.name.equals("Max")) x.code = "9AB12345678901234";
+      if (x.name.equals("Ausgleich")) { x.name = ""; x.zweck = "Automatische Ausgleichsbuchung"; }
+    }
+    Buchung netto = b("2024-01-17", 19.2, "Max", 999), laden = b("2024-02-06", -5, "Laden", 777), anders = b("2024-02-04", -6.5, "Echte Zahlung", 5);
+    netto.code = "9AB12345678901234"; laden.code = "1AB12345678901234"; anders.code = "2AB12345678901234";
+    w = new WisoAbgleich(l, List.of(netto, laden), d("2024-02-06"), 0L, 10770L);
+    gleich("PayPal", "1 2 2 0 0.0 0", w.anzahl(Status.DA) + " " + w.anzahl(Status.KATEGORIE) + " " + w.anzahl(Status.NEU) + " " + w.brueche.size() + " " + w.anfang + " " + w.nurHibiscus().size());
+    gleich("PayPal Stand", "[112.7]", Arrays.toString(w.staende(w.eintraege.stream().filter(e -> WisoAbgleich.ausgleich(e.satz)).findFirst().get())));
+    w = new WisoAbgleich(l, List.of(netto, anders, laden), d("2024-02-06"), 0L, 10770L);
+    gleich("Ausgleich ist eine echte Zahlung", "1 1 0.0", w.anzahl(Status.UNSICHER) + " " + w.anzahl(Status.NEU) + " " + w.anfang);
     // Tippfehler im Buchungsdatum
     l = Qif.lesen("!Type:Bank\n" + q("30.12.2024", "1,00", "X") + "\n" + q("31.12.2024", "2,00", "Y"));
     for (Qif.Satz x : l) x.valuta = d(x.cent == 100 ? "2023-12-30" : "2025-01-02");

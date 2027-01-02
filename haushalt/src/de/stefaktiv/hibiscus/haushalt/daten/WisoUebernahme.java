@@ -129,6 +129,8 @@ public final class WisoUebernahme
           if (++fertig % 50 == 0)
             m.setPercentComplete((int) (100L * fertig / a.eintraege.size()));
         }
+        if (a.endstand != null)
+          salden(konto, a.endstand);
         // Eigene Verbindung, deshalb unmittelbar vor dem Abschluss
         Datenbank.aufteilen(teile);
         konto.transactionCommit();
@@ -146,6 +148,31 @@ public final class WisoUebernahme
     {
       Logger.error("Haushalt: Uebernahme aus WISO fehlgeschlagen", e);
       throw new ApplicationException("Es wurde nichts übernommen: " + e.getMessage(), e);
+    }
+  }
+
+  /** PayPal nennt nur den heutigen Stand. Mit den neuen Umsaetzen aendert sich deshalb auch der Stand der vorhandenen. */
+  private static void salden(Konto konto, long stand) throws Exception
+  {
+    List<Umsatz> l = new ArrayList<>();
+    for (DBIterator<?> i = konto.getUmsaetze(); i.hasNext();)
+    {
+      Umsatz u = (Umsatz) i.next();
+      if (!u.hasFlag(Umsatz.FLAG_NOTBOOKED))
+        l.add(u);
+    }
+    Map<Umsatz, long[]> ort = new java.util.IdentityHashMap<>();
+    for (Umsatz u : l)
+      ort.put(u, new long[] { u.getDatum().getTime(), Long.parseLong(u.getID()) });
+    l.sort((x, y) -> java.util.Arrays.compare(ort.get(y), ort.get(x)));
+    for (Umsatz u : l)
+    {
+      if (Math.round(u.getSaldo() * 100) != stand)
+      {
+        u.setSaldo(stand / 100.0);
+        u.store();
+      }
+      stand -= Math.round(u.getBetrag() * 100);
     }
   }
 
@@ -171,6 +198,7 @@ public final class WisoUebernahme
       u.setEndToEndId(s.referenz);
       u.setCustomerRef(s.kundenreferenz);
       u.setKommentar(Datenbank.sauber(s.notiz));
+      u.setTransactionId(e.satz.code);
       u.setZweck("");
       VerwendungszweckUtil.applyCamt(u, java.util.Arrays.asList(Datenbank.sauber(s.zweck)));
       if (!s.kategorie.isEmpty())

@@ -118,7 +118,7 @@ class Saldoblock
     LocalDate von = zeitraum.von(heute);
     List<Konto> wahl = new ArrayList<>();
     for (Konto k : KontoUtil.getKonten(KontoFilter.ACTIVE))
-      if (konten.isEmpty() || konten.contains(k.getID()))
+      if (konten.isEmpty() ? !Kontenwahl.ausgeblendet(k) : konten.contains(k.getID()))
         wahl.add(k);
 
     List<String> namen = new ArrayList<>();

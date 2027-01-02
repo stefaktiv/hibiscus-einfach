@@ -158,7 +158,7 @@ public final class WisoAnsicht
     {
       eigene.removeAll();
       konten = konten();
-      eintrag(null, "Konten", x -> GUI.startView(Startseite.class, null));
+      eintrag(null, "Übersicht", x -> GUI.startView(Startseite.class, null));
       TreeItem b = eintrag(null, "Buchungen", x -> Buchungen.oeffnen(null));
       for (List<Konto> block : Startseite.bloecke().values())
         for (Konto k : block)

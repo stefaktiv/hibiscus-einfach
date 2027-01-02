@@ -15,6 +15,7 @@ import de.stefaktiv.hibiscus.haushalt.daten.Buchung;
 import de.stefaktiv.hibiscus.haushalt.daten.Datenbank;
 import de.stefaktiv.hibiscus.haushalt.daten.Splitkategorie;
 import de.stefaktiv.hibiscus.haushalt.daten.WisoUebernahme;
+import de.stefaktiv.hibiscus.haushalt.paypal.Zugang;
 import de.stefaktiv.hibiscus.haushalt.rechnung.Csv;
 import de.stefaktiv.hibiscus.haushalt.rechnung.Pfade;
 import de.stefaktiv.hibiscus.haushalt.rechnung.Qif;
@@ -46,6 +47,7 @@ public class WisoUmsaetze extends AbstractView
   /** So viele Tage liefern Banken ueblicherweise beim Abruf. */
   private static final int BANKTAGE = 90;
   private static final int ZEILEN = 500;
+  private static final String NUR_HIBISCUS = "nur in Hibiscus, nicht in WISO";
 
   /** Eingaben und Ergebnis der Pruefung. */
   static class Stand
@@ -82,7 +84,12 @@ public class WisoUmsaetze extends AbstractView
         return;
       List<Buchung> umsaetze = Datenbank.umsaetze(Integer.parseInt(konto.getID()));
       bis = wunsch != null ? wunsch : grenze(saetze);
-      abgleich = new WisoAbgleich(saetze, umsaetze, bis, wisoAnfang);
+      if (paypal())
+        for (Qif.Satz q : saetze)
+          q.code = WisoAbgleich.code(q.zweck);
+      // Ohne Abruf ist der Stand noch nicht bekannt
+      Long stand = paypal() && konto.getSaldoDatum() != null && !umsaetze.isEmpty() ? Math.round(konto.getSaldo() * 100) : null;
+      abgleich = new WisoAbgleich(saetze, umsaetze, bis, wisoAnfang, stand);
       kategorien = WisoUebernahme.neueKategorien(abgleich);
     }
 
@@ -110,11 +117,17 @@ public class WisoUmsaetze extends AbstractView
     /** Was die Bank noch liefern kann, soll auch von dort kommen. Sonst wird es beim Abruf doppelt. */
     private LocalDate grenze(List<Qif.Satz> saetze) throws Exception
     {
-      if (offline())
+      // PayPal-Zahlungen erkennt der naechste Abruf am Transaktionscode wieder
+      if (offline() || paypal())
         return saetze.get(saetze.size() - 1).datum;
       Date d = konto.getSaldoDatum();
       LocalDate abruf = d == null ? LocalDate.now() : new Date(d.getTime()).toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
       return abruf.minusDays(BANKTAGE);
+    }
+
+    boolean paypal()
+    {
+      return Zugang.zustaendig(konto);
     }
 
     boolean offline() throws Exception
@@ -126,41 +139,50 @@ public class WisoUmsaetze extends AbstractView
   /** Eine Zeile der Vorschau. */
   public static class Zeile
   {
-    private final WisoAbgleich.Eintrag e;
+    private final Qif.Satz satz;
+    private final String status;
 
     Zeile(WisoAbgleich.Eintrag e)
     {
-      this.e = e;
+      satz = e.satz;
+      status = e.status.toString();
+    }
+
+    /** Umsatz, der nur in Hibiscus steht. */
+    Zeile(Qif.Satz satz)
+    {
+      this.satz = satz;
+      status = NUR_HIBISCUS;
     }
 
     public Date getDatum()
     {
-      return Hilfe.date(e.satz.datum);
+      return Hilfe.date(satz.datum);
     }
 
     public String getName()
     {
-      return e.satz.name;
+      return satz.name;
     }
 
     public String getZweck()
     {
-      return e.satz.zweck;
+      return satz.zweck;
     }
 
     public String getKategorie()
     {
-      return e.satz.teile.isEmpty() ? String.join(" > ", e.satz.kategorie) : "aufgeteilt in " + e.satz.teile.size() + " Teile";
+      return satz.teile.isEmpty() ? String.join(" > ", satz.kategorie) : "aufgeteilt in " + satz.teile.size() + " Teile";
     }
 
     public Double getBetrag()
     {
-      return e.satz.cent / 100.0;
+      return satz.cent / 100.0;
     }
 
     public String getStatus()
     {
-      return e.status.toString();
+      return status;
     }
   }
 
@@ -259,6 +281,9 @@ public class WisoUmsaetze extends AbstractView
     if (a.anzahl(Status.ZUVIEL) > 0)
       g.addText("Nur in WISO stehen Buchungen, die es nach dem Kontostand der Bank dort nicht gab: " + a.anzahl(Status.ZUVIEL)
           + ". Sie werden nicht eingefügt. Unter „Anzeigen“ kannst du sie ansehen.", true, Color.ERROR);
+    List<Buchung> nur = a.endstand == null ? List.of() : a.nurHibiscus();
+    if (a.endstand != null)
+      paypal(g, a, nur);
     List<Qif.Satz> weit = a.weitAuseinander();
     if (!weit.isEmpty())
     {
@@ -295,6 +320,8 @@ public class WisoUmsaetze extends AbstractView
     for (Status x : Status.values())
       if (a.anzahl(x) > 0)
         wahl.add(x);
+    if (!nur.isEmpty())
+      wahl.add(NUR_HIBISCUS);
     SelectInput zeigen = new SelectInput(wahl, s.stelle != null ? s.stelle : s.zeigen);
     zeigen.addListener(e -> {
       Object x = zeigen.getValue();
@@ -317,6 +344,11 @@ public class WisoUmsaetze extends AbstractView
       luecke((WisoListe.Sprung) s.stelle);
       return;
     }
+    if (s.stelle == NUR_HIBISCUS)
+    {
+      tabelle(nur);
+      return;
+    }
     if (s.stelle != null)
     {
       g.addText("Rot: Der Betrag entspricht genau der Abweichung. „Gerechnet“ ist der Stand am Tagesende nach den Umsätzen.", true, Color.COMMENT);
@@ -327,6 +359,45 @@ public class WisoUmsaetze extends AbstractView
     for (int i = l.size() - 1; i >= 0 && zeilen.size() < ZEILEN; --i)
       if (l.get(i).status == s.zeigen)
         zeilen.add(new Zeile(l.get(i)));
+    liste(zeilen);
+  }
+
+  private static void paypal(LabelGroup g, WisoAbgleich a, List<Buchung> nur)
+  {
+    long summe = 0;
+    int n = 0;
+    for (WisoAbgleich.Eintrag e : a.eintraege)
+      if (e.status == Status.NEU && WisoAbgleich.ausgleich(e.satz))
+      {
+        summe += e.satz.cent;
+        n++;
+      }
+    if (n > 0)
+      g.addText("Darunter sind " + n + (n == 1 ? " automatische Ausgleichsbuchung" : " automatische Ausgleichsbuchungen") + " von WISO über zusammen "
+          + Hilfe.euro(summe / 100.0) + ". Damit hat WISO den Stand an PayPal angepasst, wenn eine Bewegung fehlte. Sie werden mit eingefügt, "
+          + "sonst stimmt der Kontostand früherer Tage nicht.", true);
+    if (!nur.isEmpty())
+      g.addText((nur.size() == 1 ? "Nur in Hibiscus steht in diesem Zeitraum 1 Umsatz über " : "Nur in Hibiscus stehen in diesem Zeitraum " + nur.size() + " Umsätze über zusammen ")
+          + Hilfe.euro(nur.stream().mapToDouble(b -> b.betrag).sum()) + ". Die Liste dazu gibt es unter „Anzeigen“.", true);
+  }
+
+  private void tabelle(List<Buchung> l) throws Exception
+  {
+    List<Zeile> zeilen = new ArrayList<>();
+    for (int i = l.size() - 1; i >= 0 && zeilen.size() < ZEILEN; --i)
+    {
+      Qif.Satz q = new Qif.Satz();
+      q.datum = l.get(i).datum;
+      q.name = l.get(i).name;
+      q.zweck = l.get(i).zweck;
+      q.cent = Math.round(l.get(i).betrag * 100);
+      zeilen.add(new Zeile(q));
+    }
+    liste(zeilen);
+  }
+
+  private void liste(List<Zeile> zeilen) throws Exception
+  {
     TablePart t = new TablePart(zeilen, null);
     t.addColumn("Datum", "datum", new DateFormatter());
     t.addColumn("Name", "name");
@@ -542,6 +613,7 @@ public class WisoUmsaetze extends AbstractView
   private static void kontostand(LabelGroup g, Stand s)
   {
     WisoAbgleich a = s.abgleich;
+    String bank = a.endstand != null ? "PayPal" : "Bank";
     String text = "Kontostand vor der ersten Buchung: " + Hilfe.euro(a.anfang) + ". ";
     boolean fehler = false;
     if (!a.geprueft)
@@ -552,10 +624,10 @@ public class WisoUmsaetze extends AbstractView
       double d = a.anfang - s.wisoAnfang / 100.0;
       fehler = Math.abs(d) >= 0.005;
       text += fehler ? "Laut WISO waren es " + Hilfe.euro(s.wisoAnfang / 100.0) + ". Es fehlt etwas oder ist doppelt, zusammen " + Hilfe.euro(d) + "."
-          : a.standAusWiso ? "Bank und WISO stimmen überein. Die Kontostände vor der Lücke kommen aus WISO." : "Bank und WISO stimmen überein.";
+          : a.standAusWiso ? "Bank und WISO stimmen überein. Die Kontostände vor der Lücke kommen aus WISO." : bank + " und WISO stimmen überein.";
     }
     else
-      text += "Gerechnet vom Kontostand der Bank rückwärts. Er muss mit WISO übereinstimmen, sonst fehlt etwas oder ist doppelt.";
+      text += "Gerechnet vom heutigen Kontostand rückwärts. Er muss mit WISO übereinstimmen, sonst fehlt etwas oder ist doppelt.";
     if (s.standPasstNicht)
       text += " Die Spalte „Stand“ in der Datei passt nicht zur Summe der Buchungen und hilft deshalb nicht. Ist die Liste in WISO nach Wertstellung sortiert und ohne Filter?";
     g.addText(text, true, fehler ? Color.ERROR : null);

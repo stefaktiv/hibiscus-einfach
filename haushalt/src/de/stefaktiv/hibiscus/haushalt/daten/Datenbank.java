@@ -524,7 +524,7 @@ public final class Datenbank
   public static List<Buchung> umsaetze(int kontoId) throws ApplicationException
   {
     List<Buchung> l = liste("SELECT id,datum,valuta,betrag,saldo,empfaenger_name,empfaenger_name2,empfaenger_konto,zweck,zweck2,zweck3,flags,"
-        + "endtoendid,umsatztyp_id FROM umsatz WHERE konto_id=? ORDER BY datum,id", rs -> {
+        + "endtoendid,umsatztyp_id,txid FROM umsatz WHERE konto_id=? ORDER BY datum,id", rs -> {
           if ((rs.getInt("flags") & Umsatz.FLAG_NOTBOOKED) != 0)
             return null;
           Buchung b = new Buchung();
@@ -538,6 +538,7 @@ public final class Datenbank
           b.iban = rs.getString("empfaenger_konto");
           b.zweck = leer(rs.getString("zweck")) + leer(rs.getString("zweck2")) + leer(rs.getString("zweck3"));
           b.referenz = rs.getString("endtoendid");
+          b.code = rs.getString("txid");
           b.kategorieFest = rs.getString("umsatztyp_id") != null;
           return b;
         }, kontoId);

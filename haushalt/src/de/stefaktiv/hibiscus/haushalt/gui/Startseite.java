@@ -60,7 +60,8 @@ public class Startseite extends AbstractView
   {
     Map<String, List<Konto>> m = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
     for (Konto k : KontoUtil.getKonten(KontoFilter.ACTIVE))
-      m.computeIfAbsent(block(k), x -> new ArrayList<>()).add(k);
+      if (!Kontenwahl.ausgeblendet(k))
+        m.computeIfAbsent(block(k), x -> new ArrayList<>()).add(k);
     Map<String, List<Konto>> l = new LinkedHashMap<>();
     for (String s : WisoAnsicht.EINSTELLUNGEN.getList(FOLGE, new String[0]))
       if (m.containsKey(s))
@@ -99,12 +100,14 @@ public class Startseite extends AbstractView
   @Override
   public void bind() throws Exception
   {
-    GUI.getView().setTitle("Konten");
+    GUI.getView().setTitle("Übersicht");
     ButtonArea b = new ButtonArea();
     b.addButton("Alle Konten abrufen", x -> Hilfe.ausfuehren(() -> new Synchronize().handleAction(SynchronizeList.getActiveSyncs())), null, false,
         "mail-send-receive.png");
     b.addButton("Neue Überweisung...", new AuslandsUeberweisungNew(), null, false, "ueberweisung.png");
+    b.addButton("Kontenblock hinzufügen...", x -> Hilfe.ausfuehren(() -> kontenblock(null)), null, false, "list-add.png");
     b.addButton("Saldenverlauf hinzufügen...", x -> Hilfe.ausfuehren(() -> verlaufBearbeiten(Saldoblock.neu())), null, false, "office-chart-area.png");
+    b.addButton("Konten ausblenden...", x -> Hilfe.ausfuehren(() -> ausblenden(null)), null, false, "document-properties.png");
     if (!WisoAnsicht.aktiv())
       b.addButton("WISO-Ansicht einschalten", new WisoAnsichtOeffnen(), null, false, "office-chart-area.png");
 
@@ -147,7 +150,16 @@ public class Startseite extends AbstractView
     Label t = text(inhalt, l.isEmpty() ? "Es gibt noch keine Konten." : "Gesamt: " + Hilfe.euro(gesamt), SWT.RIGHT);
     t.setFont(Font.H2.getSWTFont());
     t.setLayoutData(new GridData(GridData.FILL_HORIZONTAL));
-    Label h = text(inhalt, "Ein Klick auf ein Konto zeigt seine Buchungen. Mit der rechten Maustaste kommt ein Konto in einen anderen Block.", SWT.NONE);
+    List<Konto> weg = Kontenwahl.ausgeblendete();
+    if (!weg.isEmpty())
+    {
+      double summe = 0;
+      for (Konto k : weg)
+        summe += k.getSaldo();
+      text(inhalt, (weg.size() == 1 ? "Ausgeblendet ist 1 Konto mit " : "Ausgeblendet sind " + weg.size() + " Konten mit zusammen ") + Hilfe.euro(summe)
+          + ". Das zählt im Gesamtbetrag nicht mit.", SWT.NONE).setForeground(Color.COMMENT.getSWTColor());
+    }
+    Label h = text(inhalt, "Ein Klick auf ein Konto zeigt seine Buchungen. Das Zahnrad rechts am Block stellt ihn ein.", SWT.NONE);
     h.setForeground(Color.COMMENT.getSWTColor());
     ((ScrolledComposite) inhalt.getParent()).setMinSize(0, inhalt.computeSize(SWT.DEFAULT, SWT.DEFAULT).y);
     inhalt.layout(true, true);
@@ -157,7 +169,12 @@ public class Startseite extends AbstractView
   {
     Composite c = rahmen(name, m -> {
       if (!name.equals(OHNE))
+      {
+        eintrag(m, "Konten wählen...", x -> Hilfe.ausfuehren(() -> kontenblock(name)));
         eintrag(m, "Umbenennen...", x -> Hilfe.ausfuehren(() -> umbenennen(name, konten, alle)));
+      }
+      else
+        eintrag(m, "Kontenblock hinzufügen...", x -> Hilfe.ausfuehren(() -> kontenblock(null)));
       ordnen(m, name, alle);
     });
 
@@ -176,6 +193,58 @@ public class Startseite extends AbstractView
     w.setFont(Font.BOLD.getSWTFont());
     w.setLayoutData(new GridData(GridData.HORIZONTAL_ALIGN_END));
     return summe;
+  }
+
+  /** Legt einen Block an oder aendert, welche Konten dazugehoeren. */
+  private void kontenblock(String name) throws Exception
+  {
+    List<Konto> alle = new ArrayList<>();
+    List<String> da = new ArrayList<>();
+    for (Map.Entry<String, List<Konto>> e : bloecke().entrySet())
+      for (Konto k : e.getValue())
+      {
+        alle.add(k);
+        if (e.getKey().equalsIgnoreCase(name == null ? "" : name))
+          da.add(k.getID());
+      }
+    Kontenwahl w = new Kontenwahl(name == null ? "Kontenblock hinzufügen" : "Konten im Block „" + name + "“", alle, da);
+    w.bloecke = true;
+    w.fragen = name == null;
+    w.hinweis = "Ein Konto steht immer in genau einem Block. Nicht angekreuzte Konten dieses Blocks kommen zu „" + OHNE + "“.";
+    w.open();
+    String ziel = name == null ? w.name : name;
+    for (Konto k : alle)
+    {
+      boolean soll = w.ids.contains(k.getID());
+      if (soll == ziel.equals(k.getKategorie()) || (!soll && !da.contains(k.getID())))
+        continue;
+      k.setKategorie(soll ? ziel : null);
+      k.store();
+    }
+    malen();
+  }
+
+  /** @param dazu Konto, das schon angekreuzt sein soll, oder null. */
+  private void ausblenden(Konto dazu) throws Exception
+  {
+    List<Konto> alle = new ArrayList<>();
+    for (List<Konto> l : bloecke().values())
+      alle.addAll(l);
+    List<Konto> weg = Kontenwahl.ausgeblendete();
+    List<String> da = new ArrayList<>();
+    for (Konto k : weg)
+      da.add(k.getID());
+    if (dazu != null)
+      da.add(dazu.getID());
+    alle.addAll(weg);
+    Kontenwahl w = new Kontenwahl("Konten ausblenden", alle, da);
+    w.bloecke = true;
+    w.leerErlaubt = true;
+    w.haken = "Ausgeblendete Konten auch nicht mehr abrufen";
+    w.hinweis = "Angekreuzte Konten verschwinden aus der WISO-Ansicht. In Hibiscus selbst bleiben sie mit allen Umsätzen erhalten.";
+    w.open();
+    Kontenwahl.ausblenden(alle, w.ids, w.gesetzt);
+    malen();
   }
 
   private void verlauf(Saldoblock b, List<String> alle) throws Exception
@@ -275,6 +344,7 @@ public class Startseite extends AbstractView
       if (online)
         eintrag(m, "Konto abrufen", x -> new KontoFetchUmsaetze().handleAction(k));
       eintrag(m, "Konto bearbeiten...", x -> new KontoNew().handleAction(k));
+      eintrag(m, "Konto ausblenden...", x -> Hilfe.ausfuehren(() -> ausblenden(k)));
       new MenuItem(m, SWT.SEPARATOR);
       MenuItem in = new MenuItem(m, SWT.CASCADE);
       in.setText("In Block verschieben");

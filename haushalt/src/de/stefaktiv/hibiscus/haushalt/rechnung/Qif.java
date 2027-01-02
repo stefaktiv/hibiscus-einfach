@@ -44,6 +44,8 @@ public final class Qif
     public String notiz;
     /** Bei einem Teil: die Notiz aus WISO ohne den Zusatz "Teil 1 von 2". */
     public String eigeneNotiz;
+    /** Transaktionscode von PayPal oder null. */
+    public String code;
     public List<Satz> teile = List.of();
 
     /** Die Umsaetze, die daraus in Hibiscus entstehen. */
