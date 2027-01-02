@@ -4,8 +4,11 @@ package de.stefaktiv.hibiscus.haushalt.gui;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import de.stefaktiv.hibiscus.haushalt.Automatik;
@@ -15,6 +18,7 @@ import de.stefaktiv.hibiscus.haushalt.daten.Verknuepfungen;
 import de.stefaktiv.hibiscus.haushalt.paypal.Zugang;
 import de.stefaktiv.hibiscus.haushalt.rechnung.Verbund;
 import de.stefaktiv.hibiscus.haushalt.rechnung.Verbund.Paar;
+import de.willuhn.datasource.rmi.DBIterator;
 import de.willuhn.jameica.gui.AbstractView;
 import de.willuhn.jameica.gui.GUI;
 import de.willuhn.jameica.gui.formatter.DateFormatter;
@@ -26,8 +30,11 @@ import de.willuhn.jameica.gui.parts.Column;
 import de.willuhn.jameica.gui.parts.ContextMenu;
 import de.willuhn.jameica.gui.parts.TablePart;
 import de.willuhn.jameica.gui.util.LabelGroup;
+import de.willuhn.jameica.hbci.Settings;
 import de.willuhn.jameica.hbci.gui.filter.KontoFilter;
 import de.willuhn.jameica.hbci.rmi.Konto;
+import de.willuhn.jameica.hbci.rmi.Umsatz;
+import de.willuhn.jameica.hbci.rmi.UmsatzTyp;
 import de.willuhn.jameica.hbci.server.KontoUtil;
 import de.willuhn.util.ApplicationException;
 
@@ -37,6 +44,7 @@ public class Verknuepfen extends AbstractView
   private static final String NEU = "Vorschläge";
   private static final String OFFEN = "Abbuchungen ohne passende Zahlung";
   private static final String FERTIG = "Verknüpft";
+  private static final String ARTEN = "Auswertung nach Art bei PayPal";
   private static final String ALLE = "Alle Konten";
 
   /** Zeile der Tabelle. */
@@ -45,6 +53,7 @@ public class Verknuepfen extends AbstractView
     final Paar paar;
     final Buchung b;
     private final String hinweis;
+    private String kategorie = "";
 
     Zeile(Paar paar, Buchung b, String hinweis)
     {
@@ -80,12 +89,18 @@ public class Verknuepfen extends AbstractView
 
     public String getArt()
     {
-      return paar == null ? "" : Hilfe.leer(paar.zahlungen.get(0).art);
+      return paar == null ? "" : Verbund.art(paar.zahlungen.get(0));
     }
 
     public String getEinzahlung()
     {
       return paar == null ? "" : paar.einzahlung == null ? "nein" : "ja";
+    }
+
+    /** Kategorie der Abbuchung, sonst die der Zahlung. */
+    public String getKategorie()
+    {
+      return kategorie;
     }
 
     public String getHinweis()
@@ -152,13 +167,20 @@ public class Verknuepfen extends AbstractView
       GUI.startView(Verknuepfen.class, zeigen);
     })));
     g.addLabelPair("PayPal bucht ab von", konto);
-    SelectInput wahl = new SelectInput(List.of(NEU, OFFEN, FERTIG), zeigen);
+    SelectInput wahl = new SelectInput(List.of(NEU, OFFEN, FERTIG, ARTEN), zeigen);
     wahl.addListener(e -> {
       if (wahl.getValue() != null && !wahl.getValue().equals(zeigen))
         GUI.startView(Verknuepfen.class, wahl.getValue());
     });
     g.addLabelPair("Anzeigen", wahl);
 
+    if (zeigen.equals(ARTEN))
+    {
+      List<Paar> l = new ArrayList<>(fertig);
+      l.addAll(v.paare);
+      arten(g, l);
+      return;
+    }
     List<Zeile> zeilen = new ArrayList<>();
     if (zeigen.equals(NEU))
       for (Paar x : v.paare)
@@ -171,6 +193,8 @@ public class Verknuepfen extends AbstractView
         zeilen.add(new Zeile(x, x.abbuchung, da.still.contains(x.abbuchung.id) ? "es zählt die PayPal-Zahlung" : "es zählt die Abbuchung"));
     zeilen.sort((a, b) -> b.b.datum.compareTo(a.b.datum));
 
+    kategorien(zeilen);
+
     TablePart t = new TablePart(zeilen, null);
     t.addColumn("Abbuchung", "datum", new DateFormatter());
     t.addColumn("Betrag", "betrag", Hilfe.EURO, false, Column.ALIGN_RIGHT);
@@ -180,6 +204,7 @@ public class Verknuepfen extends AbstractView
     t.addColumn("Art bei PayPal", "art");
     t.addColumn("Text der Abbuchung", "abbuchung");
     t.addColumn("Einzahlung bei PayPal", "einzahlung");
+    t.addColumn("Kategorie", "kategorie");
     t.setMulti(true);
     ContextMenu m = new ContextMenu();
     if (zeigen.equals(NEU))
@@ -201,6 +226,93 @@ public class Verknuepfen extends AbstractView
             x -> Hilfe.ausfuehren(() -> speichern(v.paare.stream().filter(y -> y.sicher).collect(Collectors.toList()), zeigen)), null, true, "document-save.png");
     }
     b.paint(getParent());
+  }
+
+  private static void kategorien(List<Zeile> zeilen) throws Exception
+  {
+    Set<Integer> ids = new LinkedHashSet<>();
+    for (Zeile z : zeilen)
+    {
+      ids.add(z.b.id);
+      if (z.paar != null)
+        z.paar.zahlungen.forEach(x -> ids.add(x.id));
+    }
+    Map<String, String> namen = Aufteilen.namen();
+    Map<Integer, String> m = new HashMap<>();
+    List<Integer> l = new ArrayList<>(ids);
+    for (int i = 0; i < l.size(); i += 500)
+    {
+      // Nicht einzeln laden, das dauert bei einer Datenbank im Netzwerk zu lange
+      DBIterator<?> u = Settings.getDBService().createList(Umsatz.class);
+      u.addFilter("id in (" + l.subList(i, Math.min(l.size(), i + 500)).stream().map(String::valueOf).collect(Collectors.joining(",")) + ")");
+      while (u.hasNext())
+      {
+        Umsatz x = (Umsatz) u.next();
+        UmsatzTyp t = x.getUmsatzTyp();
+        if (t != null && !Verknuepfungen.NAME.equals(t.getName()))
+          m.put(Integer.valueOf(x.getID()), namen.getOrDefault(t.getID(), t.getName()));
+      }
+    }
+    for (Zeile z : zeilen)
+    {
+      z.kategorie = m.getOrDefault(z.b.id, "");
+      if (z.kategorie.isEmpty() && z.paar != null)
+        z.kategorie = z.paar.zahlungen.stream().map(x -> m.get(x.id)).filter(x -> x != null).distinct().map(x -> x + " (bei PayPal)").collect(Collectors.joining(", "));
+    }
+  }
+
+  /** Zeile der Auswertung nach Art. */
+  public static class Artzeile
+  {
+    private final Verbund.Anteil a;
+
+    Artzeile(Verbund.Anteil a)
+    {
+      this.a = a;
+    }
+
+    public Integer getJahr()
+    {
+      return a.jahr;
+    }
+
+    public String getArt()
+    {
+      return a.art.isEmpty() ? "(ohne Angabe)" : a.art;
+    }
+
+    public Integer getAlle()
+    {
+      return a.alle;
+    }
+
+    public Integer getHaendler()
+    {
+      return a.haendler;
+    }
+
+    public Integer getOhne()
+    {
+      return a.ohne;
+    }
+
+    public Integer getAnders()
+    {
+      return a.alle - a.haendler - a.ohne;
+    }
+  }
+
+  private void arten(LabelGroup g, List<Paar> paare) throws Exception
+  {
+    g.addText("Hier siehst du, ob sich Einkäufe und Geld an Privatpersonen an der Art unterscheiden lassen. Gezählt sind Verknüpfungen und Vorschläge.", true);
+    TablePart t = new TablePart(Verbund.arten(paare).stream().map(Artzeile::new).collect(Collectors.toList()), null);
+    t.addColumn("Jahr", "jahr");
+    t.addColumn("Art bei PayPal", "art");
+    t.addColumn("Zahlungen", "alle");
+    t.addColumn("Abbuchung nennt den Empfänger", "haendler");
+    t.addColumn("Abbuchung nennt niemanden", "ohne");
+    t.addColumn("Abbuchung nennt einen anderen Namen", "anders");
+    t.paint(getParent());
   }
 
   private static List<Paar> paare(Object o) throws ApplicationException

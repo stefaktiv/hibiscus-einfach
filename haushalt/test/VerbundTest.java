@@ -76,6 +76,11 @@ public class VerbundTest
     l.add(b(4, 1, "2026-03-05", -25, pp, ohne, ""));
     l.add(b(5, 3, "2026-03-05", -25, pp, ohne, ""));
     gleich("mehrere ohne Haendler, nur ein Abbuchungskonto", "2=1? 4=3? offen []", text(new Verbund(l, dienst, 1, Set.of())));
+    l = new ArrayList<>(List.of(b(1, 2, "2026-03-02", -25, "Laden Muster", "", "Purchase"), b(2, 2, "2026-03-03", -25, "Max Muster", "", "Zahlung"), b(3, 1, "2026-03-05", -25, pp, ohne, "")));
+    Verbund v = new Verbund(l, dienst, null, Set.of());
+    gleich("ohne Haendler ist es kein Einkauf", "3=2 offen []", text(v));
+    Verbund.Anteil art = Verbund.arten(v.paare).get(0);
+    gleich("Auswertung", "2026 Zahlung 1 0 1", art.jahr + " " + art.art + " " + art.alle + " " + art.haendler + " " + art.ohne);
     gleich("Klartext", "A&B \"C\" 'D'", de.stefaktiv.hibiscus.haushalt.rechnung.Zeichen.klartext("A&amp;B &quot;C&quot; &#39;D&#039;"));
     // Abo: dieselbe Zahlung jeden Monat
     l = List.of(b(1, 2, "2026-01-05", -4, "Musikdienst", "", ""), b(2, 1, "2026-01-08", -4, pp, giro("Musikdienst"), ""), b(3, 2, "2026-02-05", -4, "Musikdienst", "", ""), b(4, 1, "2026-02-09", -4, pp, giro("Musikdienst"), ""));

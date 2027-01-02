@@ -123,7 +123,51 @@ public final class Verbund
     for (Buchung p : zahlungen.getOrDefault(-WisoAbgleich.cent(g.betrag), List.of()))
       if (imZeitraum(g, p))
         l.add(p);
+    // Nennt die Abbuchung niemanden, ist es eher Geld an eine Person als ein Einkauf
+    if (l.size() > 1 && ohneHaendler(g) && l.stream().anyMatch(p -> !einkauf(p)))
+      l.removeIf(Verbund::einkauf);
     return l;
+  }
+
+  /** PayPal nennt die Art "Purchase". Aeltere Umsaetze haben noch das englische Wort. */
+  private static boolean einkauf(Buchung p)
+  {
+    return art(p).equals("Einkauf");
+  }
+
+  public static String art(Buchung p)
+  {
+    String a = p.art == null ? "" : p.art.trim();
+    return a.equalsIgnoreCase("Purchase") ? "Einkauf" : a;
+  }
+
+  /** Wie oft die Abbuchungen zu einer Art von Zahlung den Haendler nennen. */
+  public static class Anteil
+  {
+    public int jahr;
+    public String art;
+    public int alle;
+    public int haendler;
+    public int ohne;
+  }
+
+  /** Je Art und Jahr, das neueste zuerst. */
+  public static List<Anteil> arten(List<Paar> paare)
+  {
+    Map<String, Anteil> m = new java.util.TreeMap<>(java.util.Comparator.reverseOrder());
+    for (Paar x : paare)
+      for (Buchung p : x.zahlungen)
+      {
+        Anteil a = m.computeIfAbsent(p.datum.getYear() + art(p), k -> new Anteil());
+        a.jahr = p.datum.getYear();
+        a.art = art(p);
+        a.alle++;
+        if (ohneHaendler(x.abbuchung))
+          a.ohne++;
+        else if (haendler(x.abbuchung, p))
+          a.haendler++;
+      }
+    return new ArrayList<>(m.values());
   }
 
   private static boolean imZeitraum(Buchung g, Buchung p)

@@ -2,7 +2,7 @@
 <plugin xmlns="http://www.willuhn.de/schema/jameica-plugin"
         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
         xsi:schemaLocation="http://www.willuhn.de/schema/jameica-plugin https://www.willuhn.de/schema/jameica-plugin-1.5.xsd"
-        name="hibiscus.haushalt" version="0.11.0" class="de.stefaktiv.hibiscus.haushalt.HaushaltPlugin">
+        name="hibiscus.haushalt" version="0.12.0" class="de.stefaktiv.hibiscus.haushalt.HaushaltPlugin">
 
   <description>Haushalt für Hibiscus: Regelmäßige Zahlungen, Budgets, Splitbuchungen, Zählerstände und WISO-Ansicht</description>
   <license>GPL-2.0-or-later - http://www.gnu.org/licenses/old-licenses/gpl-2.0.html</license>

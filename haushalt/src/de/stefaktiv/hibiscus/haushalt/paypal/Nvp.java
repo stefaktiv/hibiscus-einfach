@@ -24,7 +24,7 @@ public final class Nvp
   private static final Set<String> OHNE_BEWEGUNG = Set.of("pending", "processing", "denied", "failed", "expired", "voided", "removed", "placed",
       "canceled", "cancelled", "uncleared", "unclaimed", "under review", "held", "created");
   private static final Set<String> KEINE_ZAHLUNG = Set.of("authorization", "order");
-  private static final Map<String, String> ARTEN = Map.ofEntries(Map.entry("payment", "Zahlung"), Map.entry("recurring payment", "Wiederkehrende Zahlung"),
+  private static final Map<String, String> ARTEN = Map.ofEntries(Map.entry("payment", "Zahlung"), Map.entry("purchase", "Einkauf"), Map.entry("recurring payment", "Wiederkehrende Zahlung"),
       Map.entry("refund", "Erstattung"), Map.entry("reversal", "Rückbuchung"), Map.entry("transfer", "Überweisung"),
       Map.entry("donation", "Spende"), Map.entry("fee", "Gebühr"), Map.entry("fee reversal", "Erstattung einer Gebühr"),
       Map.entry("currency conversion (debit)", "Währungsumrechnung"), Map.entry("currency conversion (credit)", "Währungsumrechnung"));
