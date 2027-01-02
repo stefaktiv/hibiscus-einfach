@@ -1,4 +1,4 @@
-# Hibiscus Haushalt 0.13.0
+# Hibiscus Haushalt 0.14.0
 
 Plugin für Jameica/Hibiscus mit vier Teilen: regelmäßige Zahlungen, Budgets, aufgeteilte Umsätze (Splitbuchungen)
 und Zählerstände (Strom, Einspeisung, Wasser, Gas und andere). Auf Wunsch zeigt es alles in einer Ansicht, die wie WISO Mein
@@ -155,7 +155,7 @@ Februar 2026 Zinia.
 4. Umsätze abrufen wie bei jedem anderen Konto.
 
 - **Inoffiziell:** Die Bank bietet für andere Programme keine Schnittstelle an. Das Plugin nutzt dieselbe wie ihre Internetseite. Ändert
-  die Bank etwas, kann der Abruf ausfallen. Mit einer echten Karte ist er noch nicht erprobt.
+  die Bank etwas, kann der Abruf ausfallen.
 - **PIN:** Jameica speichert sie nur auf Wunsch, verschlüsselt auf dem Rechner. Sonst fragt das Plugin bei jedem Abruf. Lehnt die Bank die
   Anmeldung ab, vergisst das Plugin die gespeicherte PIN, damit weitere Abrufe den Zugang nicht sperren.
 - **SMS:** Umsätze, die älter als 90 Tage sind, gibt die Bank erst nach einem Code per SMS heraus. Vorgeschlagen wird deshalb ein
@@ -166,7 +166,26 @@ Februar 2026 Zinia.
   Betrag gleich ist und höchstens drei Tage dazwischenliegen.
 - Die Bank nennt nur den heutigen Stand. Die Stände der einzelnen Umsätze im abgerufenen Zeitraum rechnet das Plugin daraus zurück.
 - Bekommst du eine neue Karte mit anderen Endziffern, suche sie mit „Anmelden und Karten suchen“ und wähle sie beim selben Konto aus.
-- Die Abbuchung vom Girokonto lässt sich von Hand mit den Kartenzahlungen verknüpfen, siehe „PayPal-Zahlungen verknüpfen“.
+
+## Kartenabrechnungen zuordnen
+
+Die Karte wird in einer Summe vom Girokonto abgebucht. „Haushalt > Kartenabrechnungen zuordnen“ findet die Kartenumsätze, aus denen
+diese Abbuchung besteht. Danach zählt jeder Kartenumsatz mit seiner eigenen Kategorie, die Abbuchung und die Gutschrift auf der Karte
+zählen nicht mehr mit.
+
+1. Unter „Abgebucht von“ das Girokonto auswählen.
+2. Die Vorschläge ansehen und „Alle eindeutigen zuordnen“ wählen. Ein Doppelklick zeigt die Kartenumsätze einer Abrechnung, dort
+   bekommen sie ihre Kategorien.
+
+- **Genaue Summe:** Zugeordnet wird nur, wenn die Kartenumsätze abzüglich Erstattungen auf den Cent so hoch sind wie die Abbuchung.
+- **Zeitraum:** Die Bank nennt ihn nicht. Das Plugin sucht ihn so, dass die Abrechnungen nacheinander ohne Lücke aufgehen. Ist das nur bei
+  einer einzigen Abrechnung möglich oder die Abbuchung schon aufgeteilt, steht „bitte ansehen“ dabei.
+- **Automatisch:** Ist das Girokonto ausgewählt, ordnet das Plugin nach jedem Abruf zu, was eindeutig aufgeht. Das lässt sich abschalten.
+- **Nicht zugeordnet:** Dort stehen Abbuchungen, deren Summe nicht passt. Bei den ältesten fehlen meist Kartenumsätze. Stelle dann unter
+  „Amazon Visa einrichten“ ein früheres „Umsätze ab“ ein.
+- **Von Hand:** In der Umsatzliste die Abbuchung und die Kartenumsätze markieren, rechte Maustaste, „Dieselbe Zahlung auf zwei Konten“.
+- In der WISO-Ansicht steht bei der Abbuchung „Kartenabrechnung“, aufgeklappt zeigt sie ihre Umsätze. In Hibiscus behält sie eine schon
+  vorhandene Kategorie und zählt in den Auswertungen von Hibiscus weiter mit. Abhilfe: diese Kategorie dort von den Auswertungen ausnehmen.
 
 ## Zählerstände
 

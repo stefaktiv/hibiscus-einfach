@@ -10,9 +10,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import de.stefaktiv.hibiscus.haushalt.karte.Kartenzugang;
 import de.stefaktiv.hibiscus.haushalt.paypal.Zugang;
+import de.stefaktiv.hibiscus.haushalt.rechnung.Kartenabrechnung;
+import de.stefaktiv.hibiscus.haushalt.rechnung.Partner;
 import de.stefaktiv.hibiscus.haushalt.rechnung.Verbund;
 import de.stefaktiv.hibiscus.haushalt.rechnung.Verbund.Paar;
+import de.willuhn.datasource.rmi.DBIterator;
 import de.willuhn.jameica.hbci.gui.filter.KontoFilter;
 import de.willuhn.jameica.hbci.rmi.Konto;
 import de.willuhn.jameica.hbci.rmi.UmsatzTyp;
@@ -32,9 +36,14 @@ public final class Verknuepfungen
   private static final String ABBUCHUNGSKONTO = "abbuchungskonto";
   /** Beim Abruf reicht ein Blick auf die letzten Wochen. */
   private static final int TAGE = 90;
+  private static final String KARTEN_AUTOMATISCH = "karten.automatisch";
+  /** Der Zeitraum einer Abrechnung ergibt sich aus den vorigen. */
+  private static final int KARTEN_TAGE = 400;
 
   /** Je ID eines beteiligten Umsatzes seine Verknuepfung. */
   public final Map<Integer, Paar> paare = new HashMap<>();
+  /** Je ID eines beteiligten Umsatzes seine Kreditkartenabrechnung. */
+  public final Map<Integer, Paar> abrechnungen = new HashMap<>();
   /** Umsaetze, die in Auswertungen nicht zaehlen. */
   public final Set<Integer> still;
 
@@ -55,11 +64,22 @@ public final class Verknuepfungen
             mit.add(id);
     }
     still = Verbund.still(gruppen, mit);
+    Map<Integer, Paar> karten = Datenbank.abrechnungen();
+    for (Paar x : karten.values())
+      for (Buchung b : alle(x))
+        abrechnungen.put(b.id, x);
+    still.addAll(Kartenabrechnung.still(karten));
   }
 
   public static Verknuepfungen lesen() throws Exception
   {
     return new Verknuepfungen();
+  }
+
+  private Buchung buchung(int id)
+  {
+    Paar x = abrechnungen.getOrDefault(id, paare.get(id));
+    return alle(x).stream().filter(b -> b.id == id).findFirst().get();
   }
 
   public static List<Buchung> alle(Paar x)
@@ -80,6 +100,65 @@ public final class Verknuepfungen
     return l;
   }
 
+  /** IDs der Kreditkartenkonten. */
+  public static Set<Integer> karten() throws Exception
+  {
+    Set<Integer> l = new HashSet<>();
+    for (Konto k : Kartenzugang.konten())
+      l.add(Integer.valueOf(k.getID()));
+    return l;
+  }
+
+  /** Abrechnungen dieser Karte, die noch nicht verknuepft sind. */
+  public static Kartenabrechnung abrechnungen(int karte, int giro, LocalDate ab) throws Exception
+  {
+    Set<String> kategorien = new HashSet<>();
+    for (DBIterator<?> i = de.willuhn.jameica.hbci.Settings.getDBService().createList(UmsatzTyp.class); i.hasNext();)
+    {
+      UmsatzTyp t = (UmsatzTyp) i.next();
+      if (Partner.eng(t.getName()).contains("kreditkarte"))
+        kategorien.add(t.getID());
+    }
+    return new Kartenabrechnung(Datenbank.buchungen(ab), karte, giro, Datenbank.abrechnungIds(), Datenbank.abrechnungen(), kategorien, Datenbank.teile().keySet());
+  }
+
+  /** ID des Kontos, von dem die Karte abgebucht wird, oder null, wenn es noch nicht ausgewaehlt ist. */
+  public static Integer abbuchungskonto(int karte) throws Exception
+  {
+    return vorhanden(EINSTELLUNGEN.getString(ABBUCHUNGSKONTO + "." + karte, null));
+  }
+
+  public static void abbuchungskonto(int karte, Konto k) throws Exception
+  {
+    EINSTELLUNGEN.setAttribute(ABBUCHUNGSKONTO + "." + karte, k == null ? null : k.getID());
+  }
+
+  /** Gilt erst, wenn das Abbuchungskonto ausgewaehlt ist. */
+  public static boolean kartenAutomatisch()
+  {
+    return EINSTELLUNGEN.getBoolean(KARTEN_AUTOMATISCH, true);
+  }
+
+  public static void kartenAutomatisch(boolean b)
+  {
+    EINSTELLUNGEN.setAttribute(KARTEN_AUTOMATISCH, b);
+  }
+
+  /** Nach einem Abruf: verknuepft die Abrechnungen, die eindeutig aufgehen. @return Anzahl. */
+  public static int kartenNachAbruf() throws Exception
+  {
+    if (!kartenAutomatisch())
+      return 0;
+    List<Paar> l = new ArrayList<>();
+    for (int karte : karten())
+      if (abbuchungskonto(karte) != null)
+        l.addAll(abrechnungen(karte, abbuchungskonto(karte), LocalDate.now().minusDays(KARTEN_TAGE)).paare);
+    l.removeIf(x -> !x.sicher);
+    if (!l.isEmpty())
+      Datenbank.abrechnen(l);
+    return l.size();
+  }
+
   /** Was noch nicht verknuepft ist, aber zusammengehoert. */
   public static Verbund suchen(LocalDate ab) throws Exception
   {
@@ -90,7 +169,11 @@ public final class Verknuepfungen
   /** ID des Kontos, von dem PayPal abbucht, oder null fuer alle Konten. */
   public static Integer abbuchungskonto() throws Exception
   {
-    String id = EINSTELLUNGEN.getString(ABBUCHUNGSKONTO, null);
+    return vorhanden(EINSTELLUNGEN.getString(ABBUCHUNGSKONTO, null));
+  }
+
+  private static Integer vorhanden(String id) throws Exception
+  {
     if (id != null)
       for (Konto k : KontoUtil.getKonten(KontoFilter.ALL))
         if (k.getID().equals(id))
@@ -139,9 +222,8 @@ public final class Verknuepfungen
       weg.removeAll(v.still);
       Collection<Integer> dazu = new ArrayList<>();
       for (int id : v.still)
-        for (Buchung b : alle(v.paare.get(id)))
-          if (b.id == id && b.kategorieId == null)
-            dazu.add(id);
+        if (v.buchung(id).kategorieId == null)
+          dazu.add(id);
       if (!dazu.isEmpty() && typ == null)
         typ = Splitkategorie.anlegen(NAME, "Vergibt das Plugin Haushalt an Umsätze, die schon auf einem anderen Konto zählen.");
       for (Integer id : dazu)

@@ -270,7 +270,7 @@ public class Buchungen extends AbstractView
       for (Buchung b : alle)
       {
         List<Teil> t = teile.get(b.id);
-        if (art == 2 && t == null || art == 3 && !verbund.paare.containsKey(b.id) || art == 1 && !ohneKategorie(b, t) || !s.isEmpty() && !passt(b, t, s))
+        if (art == 2 && t == null || art == 3 && !verbund.paare.containsKey(b.id) && !verbund.abrechnungen.containsKey(b.id) || art == 1 && !ohneKategorie(b, t) || !s.isEmpty() && !passt(b, t, s))
           continue;
         sichtbar.add(b);
         // Ueber alle Konten zaehlt eine verknuepfte Zahlung nur einmal
@@ -292,7 +292,7 @@ public class Buchungen extends AbstractView
 
   private boolean ohneKategorie(Buchung b, List<Teil> t)
   {
-    return t == null ? kategorie(b).isEmpty() : t.stream().anyMatch(x -> !namen.containsKey(x.kategorieId));
+    return t == null || abrechnung(b) ? kategorie(b).isEmpty() : t.stream().anyMatch(x -> !namen.containsKey(x.kategorieId));
   }
 
   private boolean passt(Buchung b, List<Teil> t, String s)
@@ -311,12 +311,25 @@ public class Buchungen extends AbstractView
   {
     Paar x = verbund.paare.get(b.id);
     List<Buchung> l = x == null ? new ArrayList<>() : Verknuepfungen.alle(x);
+    Paar k = verbund.abrechnungen.get(b.id);
+    if (k != null && k.abbuchung.id == b.id)
+      l.addAll(Verknuepfungen.alle(k));
+    else if (k != null)
+      l.add(k.abbuchung);
     l.removeIf(y -> y.id == b.id);
     return l;
   }
 
+  /** Sammelabbuchung einer Karte. Es zaehlen ihre einzelnen Umsaetze. */
+  private boolean abrechnung(Buchung b)
+  {
+    return verbund.abrechnungen.containsKey(b.id) && verbund.abrechnungen.get(b.id).abbuchung.id == b.id;
+  }
+
   private String kategorie(Buchung b)
   {
+    if (abrechnung(b))
+      return "Kartenabrechnung";
     if (teile.containsKey(b.id))
       return Splitkategorie.NAME;
     if (b.kategorieId != null)
@@ -385,9 +398,9 @@ public class Buchungen extends AbstractView
       if (e.index >= l.size())
       {
         Buchung x = andere(ganz).get(e.index - l.size());
-        i.setData(ganz);
+        i.setData(x);
         i.setText(new String[] { Hilfe.DATUM.format(x.datum), x.name, kontonamen.getOrDefault(x.kontoId, "") + ": " + x.zweck,
-            verbund.still.contains(x.id) ? "zählt nicht mit" : namen.getOrDefault(x.kategorieId, "(ohne Kategorie)"), Hilfe.euro(x.betrag), "" });
+            verbund.still.contains(x.id) ? "zählt nicht mit" : teile.containsKey(x.id) ? Splitkategorie.NAME : namen.getOrDefault(x.kategorieId, "(ohne Kategorie)"), Hilfe.euro(x.betrag), "" });
         i.setForeground(Color.COMMENT.getSWTColor());
         return;
       }
@@ -417,7 +430,7 @@ public class Buchungen extends AbstractView
     return (Umsatz) Settings.getDBService().createObject(Umsatz.class, String.valueOf(b.id));
   }
 
-  /** Die markierten Buchungen. Ein markierter Teil steht fuer seine Buchung. */
+  /** Die markierten Buchungen. Ein markierter Teil steht fuer seine Buchung, ein verknuepfter Umsatz fuer sich selbst. */
   private List<Buchung> markiert()
   {
     List<Buchung> l = new ArrayList<>();
@@ -457,7 +470,9 @@ public class Buchungen extends AbstractView
     if (l.isEmpty())
       throw new ApplicationException("Bitte mindestens eine Buchung markieren.");
     for (Buchung b : l)
-      if (teile.containsKey(b.id))
+      if (abrechnung(b))
+        throw new ApplicationException("Hier zählen die einzelnen Kartenumsätze. Klappe die Abbuchung auf und gib ihnen eine Kategorie.");
+      else if (teile.containsKey(b.id))
         throw new ApplicationException("Bei einer Splitbuchung haben die Teile eigene Kategorien. Ändern kannst du sie mit „Aufsplitten“.");
       else if (b.vorgemerkt)
         throw new ApplicationException("Vorgemerkte Buchungen können noch keine Kategorie bekommen.");

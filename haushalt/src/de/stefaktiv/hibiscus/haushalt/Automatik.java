@@ -85,8 +85,10 @@ public class Automatik implements MessageConsumer
       {
         Regelwerk w = anwenden();
         int n = Verknuepfungen.nachAbruf();
+        int k = Verknuepfungen.kartenNachAbruf();
         Verknuepfungen.abgleichen();
-        String text = (w.aufteilen.isEmpty() ? "" : text(w) + ". ") + (n == 0 ? "" : n == 1 ? "1 PayPal-Zahlung verknüpft" : n + " PayPal-Zahlungen verknüpft");
+        String text = (w.aufteilen.isEmpty() ? "" : text(w) + ". ") + (n == 0 ? "" : n == 1 ? "1 PayPal-Zahlung verknüpft" : n + " PayPal-Zahlungen verknüpft")
+            + (k == 0 ? "" : (n == 0 ? "" : ". ") + (k == 1 ? "1 Kartenabrechnung zugeordnet" : k + " Kartenabrechnungen zugeordnet"));
         if (!text.isEmpty())
           Application.getMessagingFactory().sendMessage(new StatusBarMessage(text.trim(), StatusBarMessage.TYPE_SUCCESS));
       }

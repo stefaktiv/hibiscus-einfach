@@ -21,6 +21,7 @@ java -cp "bin/test:bin/klassen:$CP" WisoTest
 java -cp "bin/test:bin/klassen:$CP" PaypalTest
 java -cp "bin/test:bin/klassen:$CP" KartenTest
 java -cp "bin/test:bin/klassen:$CP" VerbundTest
+java -cp "bin/test:bin/klassen:$CP" AbrechnungTest
 cp LICENSE bin/klassen/
 jar cf dist/hibiscus.haushalt/hibiscus.haushalt.jar -C bin/klassen .
 cp plugin.xml LICENSE README.md TODO.md dist/hibiscus.haushalt/

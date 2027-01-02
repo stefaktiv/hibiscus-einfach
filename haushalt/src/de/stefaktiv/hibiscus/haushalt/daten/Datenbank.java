@@ -71,7 +71,9 @@ public final class Datenbank
     // Umsaetze, die auf Wunsch des Benutzers ungeteilt bleiben
     "CREATE TABLE IF NOT EXISTS haushalt_ungeteilt (umsatz_id INT NOT NULL PRIMARY KEY)",
     // Dieselbe Zahlung auf zwei Konten. gruppe = ID der Abbuchung, 0 = soll nicht verknuepft werden. rolle siehe verbund()
-    "CREATE TABLE IF NOT EXISTS haushalt_verbund (umsatz_id INT NOT NULL PRIMARY KEY, gruppe INT NOT NULL, rolle INT NOT NULL)" };
+    "CREATE TABLE IF NOT EXISTS haushalt_verbund (umsatz_id INT NOT NULL PRIMARY KEY, gruppe INT NOT NULL, rolle INT NOT NULL)",
+    // Kreditkartenabrechnungen, sonst genauso. Eigene Tabelle, weil ein Kartenumsatz auch eine Zahlung ueber PayPal sein kann
+    "CREATE TABLE IF NOT EXISTS haushalt_abrechnung (umsatz_id INT NOT NULL PRIMARY KEY, gruppe INT NOT NULL, rolle INT NOT NULL)" };
 
   private static final String ZAEHLER_NEU =
       "INSERT INTO haushalt_zaehler (bezeichnung,art,einheit,nummer,abrechnungsmonat,kategorie_id,aktiv,notiz) VALUES (?,?,?,?,?,?,?,?)";
@@ -161,7 +163,7 @@ public final class Datenbank
   private static boolean vorhanden(Statement s)
   {
     // Die zuletzt angelegte Tabelle genuegt als Kennzeichen
-    try (ResultSet rs = s.executeQuery("SELECT COUNT(*) FROM haushalt_verbund"))
+    try (ResultSet rs = s.executeQuery("SELECT COUNT(*) FROM haushalt_abrechnung"))
     {
       return true;
     }
@@ -501,7 +503,7 @@ public final class Datenbank
   public static List<Buchung> buchungen(LocalDate ab) throws ApplicationException
   {
     List<Buchung> l = liste("SELECT id,konto_id,datum,betrag,empfaenger_name,empfaenger_name2,empfaenger_konto,zweck,zweck2,zweck3,flags,"
-        + "mandateid,creditorid,kommentar,art FROM umsatz WHERE datum>=? ORDER BY datum,id", rs -> {
+        + "mandateid,creditorid,kommentar,art,valuta,umsatztyp_id FROM umsatz WHERE datum>=? ORDER BY datum,id", rs -> {
           if ((rs.getInt("flags") & Umsatz.FLAG_NOTBOOKED) != 0)
             return null;
           Buchung b = new Buchung();
@@ -515,6 +517,8 @@ public final class Datenbank
           b.mandat = rs.getString("mandateid");
           b.glaeubiger = rs.getString("creditorid");
           b.art = rs.getString("art");
+          b.valuta = rs.getDate("valuta").toLocalDate();
+          b.kategorieId = rs.getString("umsatztyp_id");
           b.ausTeil = leer(rs.getString("kommentar")).matches("(?s)Teil \\d+ von \\d+ einer aufgeteilten Buchung .*");
           return b;
         }, Date.valueOf(ab));
@@ -708,12 +712,25 @@ public final class Datenbank
   private static final int ABBUCHUNG = 0;
   private static final int ZAHLUNG = 1;
   private static final int EINZAHLUNG = 2;
+  private static final String VERBUND = "haushalt_verbund";
+  private static final String ABRECHNUNG = "haushalt_abrechnung";
 
   /** Je Gruppe die Verknuepfung. Fehlt ein Umsatz, weil er geloescht ist, oder passt die Summe nicht mehr, gilt sie nicht. */
   public static Map<Integer, Paar> verbund() throws ApplicationException
   {
+    return verbund(VERBUND);
+  }
+
+  /** Dasselbe fuer Kreditkartenabrechnungen. */
+  public static Map<Integer, Paar> abrechnungen() throws ApplicationException
+  {
+    return verbund(ABRECHNUNG);
+  }
+
+  private static Map<Integer, Paar> verbund(String tabelle) throws ApplicationException
+  {
     Map<Integer, Paar> m = new HashMap<>();
-    liste("SELECT v.gruppe,v.rolle,u.id,u.konto_id,u.datum,u.betrag,u.empfaenger_name,u.zweck,u.zweck2,u.zweck3,u.umsatztyp_id,u.art FROM haushalt_verbund v"
+    liste("SELECT v.gruppe,v.rolle,u.id,u.konto_id,u.datum,u.betrag,u.empfaenger_name,u.zweck,u.zweck2,u.zweck3,u.umsatztyp_id,u.art,u.valuta FROM " + tabelle + " v"
         + " JOIN umsatz u ON u.id=v.umsatz_id WHERE v.gruppe>0 ORDER BY u.datum,u.id", rs -> {
           Buchung b = new Buchung();
           b.id = rs.getInt(3);
@@ -724,6 +741,7 @@ public final class Datenbank
           b.zweck = (leer(rs.getString(8)) + " " + leer(rs.getString(9)) + " " + leer(rs.getString(10))).replaceAll("\\s+", " ").trim();
           b.kategorieId = rs.getString(11);
           b.art = rs.getString(12);
+          b.valuta = rs.getDate(13).toLocalDate();
           Paar x = m.computeIfAbsent(rs.getInt(1), k -> new Paar());
           if (rs.getInt(2) == ABBUCHUNG)
             x.abbuchung = b;
@@ -740,21 +758,41 @@ public final class Datenbank
   /** Umsaetze, ueber die schon entschieden ist. */
   public static Set<Integer> verbundIds() throws ApplicationException
   {
-    Set<Integer> l = new HashSet<>(liste("SELECT umsatz_id FROM haushalt_verbund WHERE gruppe=0", rs -> rs.getInt(1)));
-    for (Paar x : verbund().values())
+    return ids(VERBUND);
+  }
+
+  public static Set<Integer> abrechnungIds() throws ApplicationException
+  {
+    return ids(ABRECHNUNG);
+  }
+
+  private static Set<Integer> ids(String tabelle) throws ApplicationException
+  {
+    Set<Integer> l = new HashSet<>(liste("SELECT umsatz_id FROM " + tabelle + " WHERE gruppe=0", rs -> rs.getInt(1)));
+    for (Paar x : verbund(tabelle).values())
       Verknuepfungen.alle(x).forEach(b -> l.add(b.id));
     return l;
   }
 
   public static void verknuepfen(List<Paar> l) throws ApplicationException
   {
+    verknuepfen(VERBUND, l);
+  }
+
+  public static void abrechnen(List<Paar> l) throws ApplicationException
+  {
+    verknuepfen(ABRECHNUNG, l);
+  }
+
+  private static void verknuepfen(String tabelle, List<Paar> l) throws ApplicationException
+  {
     gemeinsam(c -> {
       for (Paar x : l)
       {
         for (Buchung b : Verknuepfungen.alle(x))
         {
-          ausfuehren(c, "DELETE FROM haushalt_verbund WHERE umsatz_id=?", b.id);
-          ausfuehren(c, "INSERT INTO haushalt_verbund (umsatz_id,gruppe,rolle) VALUES (?,?,?)", b.id, x.abbuchung.id,
+          ausfuehren(c, "DELETE FROM " + tabelle + " WHERE umsatz_id=?", b.id);
+          ausfuehren(c, "INSERT INTO " + tabelle + " (umsatz_id,gruppe,rolle) VALUES (?,?,?)", b.id, x.abbuchung.id,
               b == x.abbuchung ? ABBUCHUNG : b == x.einzahlung ? EINZAHLUNG : ZAHLUNG);
         }
       }
@@ -764,14 +802,24 @@ public final class Datenbank
   /** Loest die Verknuepfung und merkt sich, dass die Zahlungen nicht zu dieser Abbuchung gehoeren. */
   public static void verbundLoesen(List<Paar> l) throws ApplicationException
   {
+    loesen(VERBUND, l);
+  }
+
+  public static void abrechnungLoesen(List<Paar> l) throws ApplicationException
+  {
+    loesen(ABRECHNUNG, l);
+  }
+
+  private static void loesen(String tabelle, List<Paar> l) throws ApplicationException
+  {
     gemeinsam(c -> {
       for (Paar x : l)
         for (Buchung b : Verknuepfungen.alle(x))
         {
-          ausfuehren(c, "DELETE FROM haushalt_verbund WHERE umsatz_id=?", b.id);
+          ausfuehren(c, "DELETE FROM " + tabelle + " WHERE umsatz_id=?", b.id);
           // Nur die Abbuchung ausnehmen, damit die Zahlung noch zu einer anderen passen kann
           if (b == x.abbuchung)
-            ausfuehren(c, "INSERT INTO haushalt_verbund (umsatz_id,gruppe,rolle) VALUES (?,0,0)", b.id);
+            ausfuehren(c, "INSERT INTO " + tabelle + " (umsatz_id,gruppe,rolle) VALUES (?,0,0)", b.id);
         }
     });
   }

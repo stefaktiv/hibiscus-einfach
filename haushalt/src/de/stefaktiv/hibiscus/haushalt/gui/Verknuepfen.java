@@ -16,6 +16,7 @@ import de.stefaktiv.hibiscus.haushalt.daten.Buchung;
 import de.stefaktiv.hibiscus.haushalt.daten.Datenbank;
 import de.stefaktiv.hibiscus.haushalt.daten.Verknuepfungen;
 import de.stefaktiv.hibiscus.haushalt.paypal.Zugang;
+import de.stefaktiv.hibiscus.haushalt.rechnung.Kartenabrechnung;
 import de.stefaktiv.hibiscus.haushalt.rechnung.Verbund;
 import de.stefaktiv.hibiscus.haushalt.rechnung.Verbund.Paar;
 import de.willuhn.datasource.rmi.DBIterator;
@@ -345,24 +346,36 @@ public class Verknuepfen extends AbstractView
   /** Aus dem Kontextmenue der Umsatzliste. */
   static void vonHand(List<Integer> ids) throws Exception
   {
-    Map<Integer, Paar> da = Verknuepfungen.lesen().paare;
+    Verknuepfungen v = Verknuepfungen.lesen();
+    Set<Integer> karten = Verknuepfungen.karten();
+    Map<Integer, Paar> da = new HashMap<>(v.paare);
+    List<Buchung> l = Datenbank.buchungen(LocalDate.of(1900, 1, 1));
+    l.removeIf(b -> !ids.contains(b.id));
+    Set<Integer> dienste = Verknuepfungen.dienste();
+    // Mit der Karte kann auch eine Zahlung ueber PayPal bezahlt sein
+    boolean karte = l.stream().anyMatch(b -> karten.contains(b.kontoId)) && l.stream().noneMatch(b -> dienste.contains(b.kontoId));
+    if (karte)
+      da = v.abrechnungen;
     for (int id : ids)
       if (da.containsKey(id))
         throw new ApplicationException("Eine der markierten Buchungen ist schon verknüpft.");
-    List<Buchung> l = Datenbank.buchungen(LocalDate.of(1900, 1, 1));
-    l.removeIf(b -> !ids.contains(b.id));
-    Datenbank.verknuepfen(List.of(Verbund.vonHand(l, Verknuepfungen.dienste())));
+    if (karte)
+      Datenbank.abrechnen(List.of(Kartenabrechnung.vonHand(l, karten)));
+    else
+      Datenbank.verknuepfen(List.of(Verbund.vonHand(l, dienste)));
     Automatik.nachziehen();
     Hilfe.meldung("Verknüpft");
   }
 
   static void loesen(List<Integer> ids) throws Exception
   {
-    Map<Integer, Paar> da = Verknuepfungen.lesen().paare;
-    List<Paar> l = ids.stream().map(da::get).filter(x -> x != null).distinct().collect(Collectors.toList());
-    if (l.isEmpty())
+    Verknuepfungen v = Verknuepfungen.lesen();
+    List<Paar> l = ids.stream().map(v.paare::get).filter(x -> x != null).distinct().collect(Collectors.toList());
+    List<Paar> k = ids.stream().map(v.abrechnungen::get).filter(x -> x != null).distinct().collect(Collectors.toList());
+    if (l.isEmpty() && k.isEmpty())
       throw new ApplicationException("Diese Buchung ist nicht verknüpft.");
     Datenbank.verbundLoesen(l);
+    Datenbank.abrechnungLoesen(k);
     Automatik.nachziehen();
     Hilfe.meldung("Verknüpfung gelöst");
   }

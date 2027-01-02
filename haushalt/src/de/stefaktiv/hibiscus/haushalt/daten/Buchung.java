@@ -19,8 +19,10 @@ public class Buchung
   public String mandat;
   /** true, wenn der Umsatz beim Einlesen aus WISO als Teil einer Buchung entstanden ist. */
   public boolean ausTeil;
-  // Nur beim Abgleich mit WISO gefuellt
   public LocalDate valuta;
+  /** Fest zugeordnete Kategorie oder null. */
+  public String kategorieId;
+  // Nur beim Abgleich mit WISO gefuellt
   public double saldo;
   public String referenz;
   /** Transaktionscode, bei PayPal eindeutig. */
@@ -31,7 +33,5 @@ public class Buchung
   public boolean geteilt;
   // Nur in der Buchungsliste gefuellt
   public boolean vorgemerkt;
-  /** Fest zugeordnete Kategorie oder null. */
-  public String kategorieId;
   public String notiz;
 }
