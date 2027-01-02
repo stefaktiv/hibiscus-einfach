@@ -14,8 +14,6 @@ import java.util.Locale;
 
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.layout.GridData;
-import org.eclipse.swt.layout.GridLayout;
-import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.FileDialog;
 import org.eclipse.swt.widgets.TabFolder;
 
@@ -99,22 +97,6 @@ public class ZaehlerDetail extends AbstractView
   private boolean einspeisung()
   {
     return z.art == Zaehlerart.EINSPEISUNG;
-  }
-
-  /** Flaeche ueber die volle Breite. Hoehe 0 = restlicher Platz. */
-  private static Composite bereich(TabGroup t, int hoehe)
-  {
-    Composite c = new Composite(t.getComposite(), SWT.NONE);
-    GridLayout l = new GridLayout(1, false);
-    l.marginWidth = 0;
-    l.marginHeight = 0;
-    c.setLayout(l);
-    GridData d = new GridData(hoehe > 0 ? GridData.FILL_HORIZONTAL : GridData.FILL_BOTH);
-    d.horizontalSpan = ((GridLayout) t.getComposite().getLayout()).numColumns;
-    if (hoehe > 0)
-      d.heightHint = hoehe;
-    c.setLayoutData(d);
-    return c;
   }
 
   private void neuLaden(int index)
@@ -212,7 +194,7 @@ public class ZaehlerDetail extends AbstractView
     }
   }
 
-  private Double abschlaege(Zeitraum r) throws RemoteException
+  private Double abschlaege(Zeitraum r) throws Exception
   {
     LocalDate morgen = LocalDate.now().plusDays(1);
     if (kategorie == null)
@@ -224,7 +206,7 @@ public class ZaehlerDetail extends AbstractView
     double summe = 0;
     LocalDate ende = r.bis.isBefore(morgen) ? r.bis : morgen;
     if (r.von.isBefore(ende))
-      summe = (einspeisung() ? 1 : -1) * kategorie.getUmsatz(Hilfe.date(r.von), Hilfe.date(ende.minusDays(1)));
+      summe = (einspeisung() ? 1 : -1) * new Auswertung(r.von, ende.minusDays(1)).summe(kategorie.getID());
     if (morgen.isBefore(r.bis))
       summe += verbrauch.abschlaege(morgen.isAfter(r.von) ? morgen : r.von, r.bis);
     return summe;
@@ -256,7 +238,7 @@ public class ZaehlerDetail extends AbstractView
     p.addColumn("Hinweis", "hinweis");
     p.setSummary(false);
     Hilfe.festeReihenfolge(p);
-    p.paint(bereich(t, 170));
+    p.paint(Hilfe.bereich(t, 170));
 
     List<Zeile> monate = monatszeilen();
     final List<Zeile> letzte = new ArrayList<>(monate.subList(0, Math.min(13, monate.size())));
@@ -289,7 +271,7 @@ public class ZaehlerDetail extends AbstractView
         return "zeitraum";
       }
     });
-    chart.paint(bereich(t, 0));
+    chart.paint(Hilfe.bereich(t, 0));
   }
 
   private List<Zeile> monatszeilen()
@@ -311,7 +293,7 @@ public class ZaehlerDetail extends AbstractView
     p.addColumn("Hinweis", "hinweis");
     Hilfe.festeReihenfolge(p);
     p.setSummary(false);
-    p.paint(bereich(t, 0));
+    p.paint(Hilfe.bereich(t, 0));
   }
 
   // ---------------------------------------------------------------- Staende
@@ -414,7 +396,7 @@ public class ZaehlerDetail extends AbstractView
       neuLaden(2);
     }), "user-trash-full.png"));
     p.setContextMenu(m);
-    p.paint(bereich(t, 0));
+    p.paint(Hilfe.bereich(t, 0));
   }
 
   private void importieren() throws Exception
@@ -567,7 +549,7 @@ public class ZaehlerDetail extends AbstractView
       neuLaden(3);
     }), "user-trash-full.png"));
     p.setContextMenu(m);
-    p.paint(bereich(t, 0));
+    p.paint(Hilfe.bereich(t, 0));
   }
 
   private static DecimalInput feld(String name, String kommentar, double wert, String format)

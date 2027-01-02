@@ -15,6 +15,7 @@ public class HaushaltPlugin extends AbstractPlugin
     try
     {
       Datenbank.vorbereiten();
+      Automatik.planen();
     }
     catch (Exception e)
     {
