@@ -1,4 +1,4 @@
-# Hibiscus Haushalt 0.8.0
+# Hibiscus Haushalt 0.8.1
 
 Plugin für Jameica/Hibiscus mit vier Teilen: regelmäßige Zahlungen, Budgets, aufgeteilte Umsätze (Splitbuchungen)
 und Zählerstände (Strom, Einspeisung, Wasser, Gas und andere). Auf Wunsch zeigt es alles in einer Ansicht, die wie WISO Mein
@@ -107,6 +107,8 @@ Für Geschäftskonten gibt es auch das Plugin `hibiscus.paypal`, das die neuere 
 
 - Jameica speichert die Zugangsdaten verschlüsselt auf dem Rechner, nicht in der Datenbank. Auf einem zweiten Rechner gibst du sie
   noch einmal ein. Löschst du das Konto, lösche vorher auch die Zugangsdaten.
+- Der erste Abruf kann einige Minuten dauern. Artikel und Betreff kommen bei den 500 jüngsten neuen Zahlungen mit.
+- Emojis in Namen und Texten lässt das Plugin weg, weil ältere Datenbanken sie nicht speichern.
 - Gebucht wird der Betrag nach Abzug der PayPal-Gebühr. Die Gebühr steht im Verwendungszweck.
 - Bei Zahlungen in fremder Währung zählt die Umrechnung in Euro. Name und fremder Betrag stehen dabei.
 - Offene, abgelehnte und nur reservierte Zahlungen kommen nicht mit. Sobald PayPal sie bucht, holt das Plugin sie nach, bis 30 Tage

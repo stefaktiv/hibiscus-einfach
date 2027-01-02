@@ -10,6 +10,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Map;
 
+import de.stefaktiv.hibiscus.haushalt.rechnung.Zeichen;
 import de.stefaktiv.hibiscus.haushalt.daten.Buchung;
 import de.stefaktiv.hibiscus.haushalt.daten.Datenbank;
 import de.stefaktiv.hibiscus.haushalt.daten.Splitkategorie;
@@ -89,7 +90,7 @@ public class WisoUmsaetze extends AbstractView
     private List<Qif.Satz> saetze(byte[] b) throws Exception
     {
       if (Csv.text(b).stripLeading().startsWith("!"))
-        return Qif.lesen(Csv.text(b));
+        return Qif.lesen(Zeichen.ohneEmoji(Csv.text(b)));
       List<List<String>> bekannt = WisoUebernahme.vorhandene();
       if (baum != null)
         bekannt = Pfade.baum(Csv.text(Files.readAllBytes(new File(baum).toPath())));

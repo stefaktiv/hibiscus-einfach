@@ -1,6 +1,7 @@
 /* Hibiscus Haushalt - Copyright (c) 2026 stefaktiv - GPL-2.0-or-later */
 package de.stefaktiv.hibiscus.haushalt.daten;
 
+import java.nio.charset.Charset;
 import java.sql.Connection;
 import java.sql.Date;
 import java.sql.DriverManager;
@@ -17,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import de.stefaktiv.hibiscus.haushalt.rechnung.Zeichen;
 import de.stefaktiv.hibiscus.haushalt.rechnung.Partner;
 import de.willuhn.jameica.hbci.HBCI;
 import de.willuhn.jameica.hbci.rmi.DBSupport;
@@ -89,6 +91,9 @@ public final class Datenbank
   }
 
   private static boolean bereit = false;
+  private static boolean zeichensatzBekannt;
+  /** null = alles ausser Emojis. */
+  private static Charset zeichensatz;
 
   private Datenbank()
   {
@@ -123,6 +128,31 @@ public final class Datenbank
       throw new ApplicationException("Die Tabellen für den Haushalt fehlen und konnten nicht angelegt werden. "
           + "Der Datenbank-Benutzer braucht dafür das Recht CREATE. Meldung: " + e.getMessage(), e);
     }
+  }
+
+  /** Was die Tabelle mit den Umsaetzen nicht speichern kann, faellt weg oder wird ersetzt. Sonst bricht die Datenbank ab. */
+  public static String sauber(String s)
+  {
+    if (!zeichensatzBekannt)
+    {
+      zeichensatzBekannt = true;
+      try (Connection c = verbinden(); Statement st = c.createStatement(); ResultSet rs = st.executeQuery("SELECT character_set_name FROM information_schema.columns "
+          + "WHERE table_schema=DATABASE() AND table_name='umsatz' AND column_name='zweck'"))
+      {
+        String name = rs.next() ? leer(rs.getString(1)) : "";
+        Logger.info("Haushalt: Zeichensatz der Umsaetze " + name);
+        if (name.equals("latin1"))
+          zeichensatz = Charset.forName("windows-1252");
+        else if (name.equals("latin9") || name.equals("ascii"))
+          zeichensatz = Charset.forName(name.equals("ascii") ? "US-ASCII" : "ISO-8859-15");
+      }
+      catch (Exception e)
+      {
+        // Die eingebaute Datenbank kennt diese Abfrage nicht und speichert alles
+        Logger.debug("Haushalt: kein Zeichensatz: " + e.getMessage());
+      }
+    }
+    return Zeichen.sauber(s, zeichensatz);
   }
 
   private static boolean vorhanden(Statement s)
@@ -170,7 +200,7 @@ public final class Datenbank
       if (werte[i] == null)
         p.setNull(i + 1, Types.VARCHAR);
       else
-        p.setObject(i + 1, werte[i]);
+        p.setObject(i + 1, werte[i] instanceof String ? sauber((String) werte[i]) : werte[i]);
     }
   }
 

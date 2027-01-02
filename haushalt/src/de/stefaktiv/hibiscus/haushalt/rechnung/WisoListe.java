@@ -143,7 +143,7 @@ public final class WisoListe
   private static String feld(Map<Integer, String> z, Map<String, Integer> kopf, String name)
   {
     Integer i = kopf.get(name);
-    return i == null || z.get(i) == null ? "" : z.get(i);
+    return i == null || z.get(i) == null ? "" : Zeichen.ohneEmoji(z.get(i)).trim();
   }
 
   private static Roh zeile(Map<Integer, String> z, Map<String, Integer> kopf, int nr, Pfade pfade) throws ApplicationException

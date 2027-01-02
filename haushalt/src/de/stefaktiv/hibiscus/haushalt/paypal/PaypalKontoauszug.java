@@ -6,10 +6,17 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
+import de.stefaktiv.hibiscus.haushalt.daten.Datenbank;
 import de.willuhn.datasource.rmi.DBIterator;
 import de.willuhn.datasource.rmi.DBService;
 import de.willuhn.jameica.hbci.Settings;
@@ -30,7 +37,8 @@ public class PaypalKontoauszug extends SynchronizeJobKontoauszug
 {
   /** So weit vor dem letzten Abruf wird noch einmal gesucht. Manche Zahlung wird erst spaeter gebucht, behaelt aber ihr Datum. */
   private static final int UEBERLAPPUNG = 30;
-  private static final int EINZELHEITEN = 300;
+  private static final int EINZELHEITEN = 500;
+  private static final int GLEICHZEITIG = 4;
 
   void ausfuehren(ProgressMonitor m, List<String> warnungen, Runnable abbruch) throws Exception
   {
@@ -108,13 +116,13 @@ public class PaypalKontoauszug extends SynchronizeJobKontoauszug
     List<Umsatz> angelegt = new ArrayList<>();
     if (neu.size() > EINZELHEITEN)
       m.log("  Artikel und Betreff kommen nur bei den letzten " + EINZELHEITEN + " Zahlungen mit.");
-    int offen = neu.size();
+    m.log("  " + neu.size() + " neue Zahlungen gefunden");
+    Map<Nvp.Zahlung, List<String>> texte = einzelheiten(klient, gebucht.stream().filter(neu::contains).toList(), m, abbruch);
     for (int n = 0; n < gebucht.size(); n++)
     {
       Nvp.Zahlung z = gebucht.get(n);
       if (!neu.contains(z))
         continue;
-      abbruch.run();
       Umsatz u = (Umsatz) db.createObject(Umsatz.class, null);
       u.setKonto(k);
       u.setDatum(Date.valueOf(Abgleich.tag(z.zeit)));
@@ -122,10 +130,14 @@ public class PaypalKontoauszug extends SynchronizeJobKontoauszug
       u.setBetrag(z.cent / 100.0);
       u.setSaldo(staende[n] / 100.0);
       Nvp.Zahlung quelle = z.fremd == null ? z : z.fremd;
-      u.setGegenkontoName(kurz(quelle.name.isEmpty() ? "PayPal" : quelle.name, 255));
+      String name = Datenbank.sauber(quelle.name).trim();
+      u.setGegenkontoName(kurz(name.isEmpty() ? "PayPal" : name, 255));
       u.setArt(z.art());
       u.setTransactionId(z.id.isEmpty() ? null : z.id);
-      List<String> zweck = new ArrayList<>(offen-- <= EINZELHEITEN ? klient.zweck(quelle) : List.of());
+      List<String> zweck = new ArrayList<>();
+      for (String s : texte.getOrDefault(z, List.of()))
+        if (!Datenbank.sauber(s).isBlank())
+          zweck.add(Datenbank.sauber(s).trim());
       if (zweck.isEmpty())
         zweck.add(z.art());
       if (z.fremd != null)
@@ -158,6 +170,32 @@ public class PaypalKontoauszug extends SynchronizeJobKontoauszug
       Application.getMessagingFactory().sendMessage(new ImportMessage(u));
     Application.getMessagingFactory().sendMessage(new SaldoMessage(k));
     m.log("  " + angelegt.size() + " neue Umsätze, " + (gebucht.size() - angelegt.size()) + " waren schon da");
+  }
+
+  /** Artikel und Betreff der juengsten Zahlungen. PayPal beantwortet jede einzeln, deshalb mehrere gleichzeitig. */
+  private static Map<Nvp.Zahlung, List<String>> einzelheiten(Klient klient, List<Nvp.Zahlung> neu, ProgressMonitor m, Runnable abbruch) throws Exception
+  {
+    List<Nvp.Zahlung> l = neu.subList(Math.max(0, neu.size() - EINZELHEITEN), neu.size());
+    Map<Nvp.Zahlung, List<String>> texte = new HashMap<>();
+    ExecutorService dienst = Executors.newFixedThreadPool(GLEICHZEITIG);
+    try
+    {
+      Map<Nvp.Zahlung, Future<List<String>>> offen = new LinkedHashMap<>();
+      for (Nvp.Zahlung z : l)
+        offen.put(z, dienst.submit(() -> klient.zweck(z.fremd == null ? z : z.fremd)));
+      for (Map.Entry<Nvp.Zahlung, Future<List<String>>> e : offen.entrySet())
+      {
+        abbruch.run();
+        texte.put(e.getKey(), e.getValue().get());
+        if (texte.size() % 50 == 0)
+          m.log("  Artikel und Betreff: " + texte.size() + " von " + l.size());
+      }
+      return texte;
+    }
+    finally
+    {
+      dienst.shutdownNow();
+    }
   }
 
   private static String kurz(String s, int laenge)

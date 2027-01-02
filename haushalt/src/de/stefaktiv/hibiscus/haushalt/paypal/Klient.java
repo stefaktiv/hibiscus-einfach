@@ -93,7 +93,12 @@ public class Klient
   }
 
   /** Artikel, Betreff und Mitteilung. Nicht jede Zahlung hat so etwas, dann ist die Liste leer. */
-  public List<String> zweck(Nvp.Zahlung z)
+  public List<String> zweck(Nvp.Zahlung z) throws InterruptedException
+  {
+    return zweck(z, true);
+  }
+
+  private List<String> zweck(Nvp.Zahlung z, boolean nochmal) throws InterruptedException
   {
     try
     {
@@ -101,6 +106,12 @@ public class Klient
     }
     catch (ApplicationException e)
     {
+      // Nicht erreichbar, interner Fehler oder zu viele Anfragen: kurz warten und einmal wiederholen
+      if (nochmal && (!(e instanceof Abgelehnt) || Set.of("10001", "10014").contains(String.valueOf(((Abgelehnt) e).code))))
+      {
+        Thread.sleep(2000);
+        return zweck(z, false);
+      }
       Logger.info("Haushalt: keine Einzelheiten zu einer PayPal-Zahlung: " + e.getMessage());
       return List.of();
     }

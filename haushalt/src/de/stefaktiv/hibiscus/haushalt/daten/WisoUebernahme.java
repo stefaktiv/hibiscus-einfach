@@ -161,18 +161,18 @@ public final class WisoUebernahme
       u.setValuta(Date.valueOf(s.valuta == null ? s.datum : s.valuta));
       u.setBetrag(s.cent / 100.0);
       u.setSaldo(a.staende(e)[i]);
-      u.setGegenkontoName(kurz(s.name, 255));
-      u.setGegenkontoName2(s.name2);
+      u.setGegenkontoName(kurz(Datenbank.sauber(s.name), 255));
+      u.setGegenkontoName2(Datenbank.sauber(s.name2));
       u.setGegenkontoNummer(s.iban);
       u.setGegenkontoBLZ(s.bic);
-      u.setArt(kurz(s.art, 500));
+      u.setArt(kurz(Datenbank.sauber(s.art), 500));
       u.setCreditorId(s.glaeubiger);
       u.setMandateId(s.mandat);
       u.setEndToEndId(s.referenz);
       u.setCustomerRef(s.kundenreferenz);
-      u.setKommentar(s.notiz);
+      u.setKommentar(Datenbank.sauber(s.notiz));
       u.setZweck("");
-      VerwendungszweckUtil.applyCamt(u, java.util.Arrays.asList(s.zweck));
+      VerwendungszweckUtil.applyCamt(u, java.util.Arrays.asList(Datenbank.sauber(s.zweck)));
       if (!s.kategorie.isEmpty())
         u.setUmsatzTyp(kategorie(s.kategorie));
       u.store();
@@ -200,7 +200,7 @@ public final class WisoUebernahme
       if (x == null)
       {
         x = (UmsatzTyp) db.createObject(UmsatzTyp.class, null);
-        x.setName(kurz(pfad.get(i - 1), 255));
+        x.setName(kurz(Datenbank.sauber(pfad.get(i - 1)), 255));
         x.setTyp(UmsatzTyp.TYP_EGAL);
         if (t != null)
           x.setParent(t);

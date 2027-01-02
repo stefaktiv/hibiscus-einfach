@@ -7,6 +7,7 @@ import java.util.Map;
 
 import de.stefaktiv.hibiscus.haushalt.paypal.Abgleich;
 import de.stefaktiv.hibiscus.haushalt.paypal.Nvp;
+import de.stefaktiv.hibiscus.haushalt.rechnung.Zeichen;
 
 /** Antworten von PayPal lesen und abgleichen, ohne Netzwerk. Alle Daten sind erfunden. */
 public class PaypalTest
@@ -69,6 +70,10 @@ public class PaypalTest
     g = Abgleich.gebucht(Nvp.zahlungen(m), "EUR");
     gleich("zweite gleiche bleibt neu", 1, Abgleich.neue(g, List.of(new Abgleich.Umsatz(LocalDate.of(2026, 5, 4), -300, null))).size());
     gleich("abgeschnitten", true, Nvp.abgeschnitten(Map.of("L_TIMESTAMP99", "x")));
+    gleich("Emoji", "T-Shirt Łódź → Größe M", Zeichen.sauber("T-Shirt \uD83D\uDC55 Łódź → Größe M\u200D\uFE0F", null));
+    gleich("nur Emoji", "", Zeichen.sauber("\uD83C\uDF89\u2764\uFE0F".replace("\u2764", ""), null));
+    gleich("latin1", "Lódz ? Größe € á", Zeichen.sauber("Łódź → Größe € a\u0301", java.nio.charset.Charset.forName("windows-1252")));
+    gleich("null", null, Zeichen.sauber(null, null));
     System.out.println("PaypalTest: " + n + " Pruefungen bestanden");
   }
 }
