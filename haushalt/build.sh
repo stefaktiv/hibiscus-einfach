@@ -24,20 +24,13 @@ java -cp "bin/test:bin/klassen:$CP" VerbundTest
 java -cp "bin/test:bin/klassen:$CP" AbrechnungTest
 cp LICENSE bin/klassen/
 cp plugin.xml LICENSE README.md TODO.md dist/hibiscus.haushalt/
-# Bild fuer die Plugin-Liste von Jameica, auf Wunsch: LOGO=bild.png ./build.sh ... (braucht ImageMagick)
-if [ -n "$LOGO" ]; then
-  for z in "64 img" "96 img/150" "128 img/200" "192 img/300"; do
-    set -- $z
-    mkdir -p "bin/klassen/$2"
-    convert "$LOGO" -trim +repage -resize "$1x$1" -background none -gravity center -extent "$1x$1" -strip "PNG32:bin/klassen/$2/haushalt-logo.png"
-  done
-  sed -i 's|^  <license>.*|&\n  <icon>haushalt-logo.png</icon>|' dist/hibiscus.haushalt/plugin.xml
-fi
+# Bild fuer die Plugin-Liste, in den Unterordnern groesser fuer skalierte Bildschirme
+cp -r img bin/klassen/
 jar cf dist/hibiscus.haushalt/hibiscus.haushalt.jar -C bin/klassen .
 (cd dist && jar cfM "$NAME.zip" hibiscus.haushalt)
 
 SRC="dist/hibiscus.haushalt-$VERSION-src"
 mkdir -p "$SRC"
-cp -r src test plugin.xml build.sh README.md TODO.md LICENSE "$SRC/"
+cp -r src test img plugin.xml build.sh README.md TODO.md LICENSE "$SRC/"
 (cd dist && jar cfM "$NAME-src.zip" "hibiscus.haushalt-$VERSION-src")
 rm -rf "$SRC" bin

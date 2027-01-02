@@ -6,6 +6,7 @@
 
   <description>Haushalt für Hibiscus: Regelmäßige Zahlungen, Budgets, Splitbuchungen, Zählerstände und WISO-Ansicht</description>
   <license>GPL-2.0-or-later - http://www.gnu.org/licenses/old-licenses/gpl-2.0.html</license>
+  <icon>haushalt-logo.png</icon>
 
   <requires jameica="2.12.0+">
     <import plugin="hibiscus" version="2.12.0+"/>
