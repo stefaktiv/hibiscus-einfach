@@ -518,6 +518,49 @@ public final class Datenbank
     return l;
   }
 
+  /** IDs der Umsaetze, die genau dieser Kategorie fest zugeordnet sind. null = keiner. */
+  static List<Integer> umsaetzeMitKategorie(String kategorieId) throws ApplicationException
+  {
+    if (kategorieId == null)
+      return liste("SELECT u.id FROM umsatz u JOIN haushalt_teil t ON t.umsatz_id=u.id AND t.nr=1 WHERE u.umsatztyp_id IS NULL", rs -> rs.getInt(1));
+    return liste("SELECT id FROM umsatz WHERE umsatztyp_id=?", rs -> rs.getInt(1), Integer.valueOf(kategorieId));
+  }
+
+  /** Alle Umsaetze eines Kontos oder aller Konten fuer die Buchungsliste, auch vorgemerkte. Der aelteste zuerst. */
+  public static List<Buchung> buchungsliste(Integer kontoId, LocalDate ab) throws ApplicationException
+  {
+    return liste("SELECT id,konto_id,datum,valuta,betrag,saldo,empfaenger_name,empfaenger_name2,zweck,zweck2,zweck3,flags,umsatztyp_id,kommentar"
+        + " FROM umsatz WHERE valuta>=?" + (kontoId == null ? "" : " AND konto_id=" + kontoId) + " ORDER BY valuta,id", rs -> {
+          Buchung b = new Buchung();
+          b.id = rs.getInt("id");
+          b.kontoId = rs.getInt("konto_id");
+          b.datum = rs.getDate("datum").toLocalDate();
+          b.valuta = rs.getDate("valuta").toLocalDate();
+          b.betrag = rs.getDouble("betrag");
+          b.saldo = rs.getDouble("saldo");
+          b.name = (leer(rs.getString("empfaenger_name")) + " " + leer(rs.getString("empfaenger_name2"))).trim();
+          b.zweck = (leer(rs.getString("zweck")) + " " + leer(rs.getString("zweck2")) + " " + leer(rs.getString("zweck3"))).replaceAll("\\s+", " ").trim();
+          b.vorgemerkt = (rs.getInt("flags") & Umsatz.FLAG_NOTBOOKED) != 0;
+          b.kategorieId = rs.getString("umsatztyp_id");
+          b.notiz = rs.getString("kommentar");
+          return b;
+        }, Date.valueOf(ab));
+  }
+
+  /** Datum und Betrag aller gebuchten Umsaetze eines Kontos. */
+  public static List<Buchung> bewegungen(int kontoId) throws ApplicationException
+  {
+    List<Buchung> l = liste("SELECT datum,betrag,flags FROM umsatz WHERE konto_id=?", rs -> {
+      Buchung b = new Buchung();
+      b.datum = rs.getDate("datum").toLocalDate();
+      b.betrag = rs.getDouble("betrag");
+      b.vorgemerkt = (rs.getInt("flags") & Umsatz.FLAG_NOTBOOKED) != 0;
+      return b;
+    }, kontoId);
+    l.removeIf(b -> b.vorgemerkt);
+    return l;
+  }
+
   /** Aeltere Umsaetze haben Mandat und Glaeubiger-ID nur im Verwendungszweck. */
   private static void kennungen(Buchung b)
   {

@@ -25,4 +25,9 @@ public class Buchung
   public boolean kategorieFest;
   /** true, wenn der Umsatz im Plugin aufgeteilt ist. */
   public boolean geteilt;
+  // Nur in der Buchungsliste gefuellt
+  public boolean vorgemerkt;
+  /** Fest zugeordnete Kategorie oder null. */
+  public String kategorieId;
+  public String notiz;
 }

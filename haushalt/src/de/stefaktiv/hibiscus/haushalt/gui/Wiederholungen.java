@@ -14,6 +14,7 @@ import de.stefaktiv.hibiscus.haushalt.Automatik;
 import de.stefaktiv.hibiscus.haushalt.daten.Buchung;
 import de.stefaktiv.hibiscus.haushalt.daten.Datenbank;
 import de.stefaktiv.hibiscus.haushalt.daten.Regel;
+import de.stefaktiv.hibiscus.haushalt.daten.Splitkategorie;
 import de.stefaktiv.hibiscus.haushalt.daten.Teil;
 import de.stefaktiv.hibiscus.haushalt.rechnung.Regelwerk;
 import de.stefaktiv.hibiscus.haushalt.rechnung.Wiederholung;
@@ -176,6 +177,7 @@ public class Wiederholungen extends AbstractView
     m.addItem(new CheckedSingleContextMenuItem("Aufteilen...", x -> Hilfe.ausfuehren(() -> oeffnen((Zeile) x)), "document-open.png"));
     m.addItem(new CheckedSingleContextMenuItem("Nicht aufteilen", x -> Hilfe.ausfuehren(() -> {
       Datenbank.nichtAufteilen(((Zeile) x).b.id);
+      Splitkategorie.abgleichen();
       GUI.startView(Wiederholungen.class, null);
     }), "list-remove.png"));
     t.setContextMenu(m);
@@ -189,6 +191,7 @@ public class Wiederholungen extends AbstractView
           if (z.teile != null)
             neu.put(z.b.id, z.teile);
         Datenbank.aufteilen(neu);
+        Splitkategorie.abgleichen();
         Hilfe.meldung("Aufgeteilt: " + neu.size());
         GUI.startView(Wiederholungen.class, null);
       }), null, true, "document-save.png");

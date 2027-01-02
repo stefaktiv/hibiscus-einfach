@@ -155,6 +155,13 @@ public class RechnungTest
 
     wiso();
 
+    // Kontostand rueckwaerts, auch eine Bewegung nach dem letzten Tag
+    wahr("Verlauf", "[1000, 700, 700, 900]".equals(java.util.Arrays.toString(Verlauf.tage(1500, java.util.Map.of(d("2026-01-02"), -300L, d("2026-01-04"), 200L, d("2026-01-06"), 600L), d("2026-01-01"), d("2026-01-04")))));
+    wahr("Achse", "[0, 50000, 100000, 150000, 200000, 250000]".equals(Verlauf.achse(10000, 210000, 5).toString()));
+    wahr("Achse unter null", "[-100000, 0, 100000, 200000]".equals(Verlauf.achse(-5000, 200000, 3).toString()));
+    wahr("Achse leer", "[0, 20, 40, 60, 80, 100]".equals(Verlauf.achse(0, 0, 5).toString()));
+    wahr("Vorjahr", Verlauf.Zeitraum.VORJAHR.von(d("2026-05-05")).equals(d("2025-01-01")) && Verlauf.Zeitraum.VORJAHR.bis(d("2026-05-05")).equals(d("2025-12-31")));
+
     // CSV
     Zaehler x = new Zaehler(); x.bezeichnung = "Strom; Haus"; x.id = 7;
     List<Stand> c = Csv.lesen("Datum;Zählerstand\n01.02.2025;12.345,6\n2025-03-01;12400", x);

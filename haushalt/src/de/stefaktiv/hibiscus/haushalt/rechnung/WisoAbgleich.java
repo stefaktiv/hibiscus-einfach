@@ -597,4 +597,14 @@ public final class WisoAbgleich
     }
     return cent(l.get(ab > auf ? 0 : l.size() - 1).saldo);
   }
+
+  /** Buchungen, bei denen Buchungsdatum und Wertstellung mehr als einen Monat auseinanderliegen, meist ein Tippfehler. */
+  public List<Qif.Satz> weitAuseinander()
+  {
+    List<Qif.Satz> l = new ArrayList<>();
+    for (Eintrag e : eintraege)
+      if (e.satz.valuta != null && Math.abs(java.time.temporal.ChronoUnit.DAYS.between(e.satz.valuta, e.satz.datum)) > 31)
+        l.add(e.satz);
+    return l;
+  }
 }

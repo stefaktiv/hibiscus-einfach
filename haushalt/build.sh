@@ -20,7 +20,7 @@ java -cp "bin/test:bin/klassen:$CP" PostenTest
 java -cp "bin/test:bin/klassen:$CP" WisoTest
 cp LICENSE bin/klassen/
 jar cf dist/hibiscus.haushalt/hibiscus.haushalt.jar -C bin/klassen .
-cp plugin.xml LICENSE README.md dist/hibiscus.haushalt/
+cp plugin.xml LICENSE README.md TODO.md dist/hibiscus.haushalt/
 (cd dist && jar cfM "$NAME.zip" hibiscus.haushalt)
 
 SRC="dist/hibiscus.haushalt-$VERSION-src"

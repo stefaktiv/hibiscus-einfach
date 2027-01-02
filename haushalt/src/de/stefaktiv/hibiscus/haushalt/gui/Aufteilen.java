@@ -9,6 +9,7 @@ import java.util.Map;
 import de.stefaktiv.hibiscus.haushalt.daten.Datenbank;
 import de.stefaktiv.hibiscus.haushalt.daten.Posten;
 import de.stefaktiv.hibiscus.haushalt.daten.Regel;
+import de.stefaktiv.hibiscus.haushalt.daten.Splitkategorie;
 import de.stefaktiv.hibiscus.haushalt.daten.Teil;
 import de.willuhn.datasource.rmi.DBIterator;
 import de.willuhn.jameica.gui.AbstractView;
@@ -240,6 +241,7 @@ public class Aufteilen extends AbstractView
     if (s.rest() != 0)
       throw new ApplicationException("Es sind noch " + Hilfe.euro(s.rest() / 100.0) + " zu verteilen.");
     Datenbank.aufteilen(Map.of(Integer.valueOf(s.umsatz.getID()), s.teile));
+    Splitkategorie.abgleichen();
     Hilfe.meldung("Aufteilung gespeichert");
     zurueck();
   }
@@ -282,6 +284,7 @@ public class Aufteilen extends AbstractView
     if (!Hilfe.fragen("Aufteilung aufheben? Der Umsatz selbst bleibt erhalten, und Regeln lassen ihn künftig in Ruhe."))
       return;
     Datenbank.nichtAufteilen(Integer.parseInt(s.umsatz.getID()));
+    Splitkategorie.abgleichen();
     Hilfe.meldung("Aufteilung aufgehoben");
     zurueck();
   }

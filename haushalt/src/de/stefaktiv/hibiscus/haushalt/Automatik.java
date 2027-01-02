@@ -15,6 +15,7 @@ import java.util.concurrent.TimeUnit;
 import de.stefaktiv.hibiscus.haushalt.daten.Buchung;
 import de.stefaktiv.hibiscus.haushalt.daten.Datenbank;
 import de.stefaktiv.hibiscus.haushalt.daten.Regel;
+import de.stefaktiv.hibiscus.haushalt.daten.Splitkategorie;
 import de.stefaktiv.hibiscus.haushalt.daten.Teil;
 import de.stefaktiv.hibiscus.haushalt.rechnung.Regelwerk;
 import de.willuhn.jameica.hbci.messaging.ImportMessage;
@@ -96,6 +97,7 @@ public class Automatik implements MessageConsumer
       Datenbank.aufteilen(m);
       Logger.info("Haushalt: " + m.size() + " Umsaetze nach Regel aufgeteilt");
     }
+    Splitkategorie.abgleichen();
     return w;
   }
 

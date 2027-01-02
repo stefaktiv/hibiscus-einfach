@@ -1,8 +1,11 @@
-# Hibiscus Haushalt 0.6.4
+# Hibiscus Haushalt 0.7.0
 
 Plugin für Jameica/Hibiscus mit vier Teilen: regelmäßige Zahlungen, Budgets, aufgeteilte Umsätze (Splitbuchungen)
-und Zählerstände (Strom, Einspeisung, Wasser, Gas und andere). Umsätze und Zählerstände aus WISO Mein Geld lassen sich übernehmen.
-Lizenz: GPL-2.0-or-later, Copyright (c) 2026 stefaktiv.
+und Zählerstände (Strom, Einspeisung, Wasser, Gas und andere). Auf Wunsch zeigt es alles in einer Ansicht, die wie WISO Mein
+Geld aufgebaut ist. Umsätze und Zählerstände aus WISO Mein Geld lassen sich übernehmen.
+Lizenz: GPL-2.0-or-later, Copyright (c) 2026 stefaktiv. Was noch fehlt, steht in der [To-do-Liste](TODO.md).
+
+WISO Mein Geld ist ein Produkt der Buhl Data Service GmbH. Das Plugin stammt nicht von dort und hat mit dem Hersteller nichts zu tun.
 
 ## Installieren
 
@@ -14,7 +17,24 @@ Eine ältere Version des Plugins ersetzt du genauso. Deine Daten bleiben erhalte
 
 Beim ersten Start legt das Plugin eigene Tabellen in der Hibiscus-Datenbank an. Ihre Namen beginnen mit `haushalt_`. Der
 Datenbank-Benutzer braucht dafür die Rechte CREATE und REFERENCES, auch beim Wechsel von einer älteren Version.
-In die Tabellen von Hibiscus schreibt das Plugin nur, wenn du Umsätze aus WISO übernimmst.
+In die Tabellen von Hibiscus schreibt das Plugin, wenn du Umsätze aus WISO übernimmst, und für die Kategorie „Splitbuchung“
+bei aufgeteilten Umsätzen. Der Block eines Kontos in der WISO-Ansicht ist die „Gruppe“ des Kontos in Hibiscus.
+
+## WISO-Ansicht
+
+Oben im Menü „WISO-Ansicht > WISO-Ansicht öffnen“ oder Alt+W. Nach einem Neustart erscheint sie von selbst wieder, bis du links
+auf „Normale Ansicht“ klickst. An Hibiscus ändert sie nichts, nur die Leiste links ist eine andere.
+
+- **Konten:** Die Startseite zeigt alle Konten in Blöcken mit Stand und Summe. Ein Klick auf ein Konto öffnet seine Buchungen. Mit
+  der rechten Maustaste auf dem Konto kommt es in einen anderen oder einen neuen Block. Das Symbol rechts oben im Block verschiebt
+  ihn oder benennt ihn um.
+- **Kontosaldenverlauf:** Ein Block zeigt den gemeinsamen Stand ausgewählter Konten über die Zeit. Konten, Zeitraum und Name stellst
+  du über das Symbol rechts oben ein. „Saldenverlauf hinzufügen“ legt weitere an. Der Verlauf ist vom heutigen Stand aus
+  zurückgerechnet. Fehlen Umsätze, zum Beispiel bei einem Depot, gilt für die ganze Zeit der heutige Stand.
+- **Buchungen:** Oben wählst du Konto, Zeitraum und Einträge (alle, ohne Kategorie, Splitbuchungen). Die Suche durchsucht
+  Name, Verwendungszweck, Kategorie, Notiz und Betrag. Splitbuchungen lassen sich aufklappen. Für „Kategorie zuweisen“ dürfen
+  mehrere Buchungen markiert sein. Die rechte Maustaste öffnet das gewohnte Menü von Hibiscus.
+- Ist das Plugin „Hibiscus Einfach“ beim Start aktiv, hat es Vorrang.
 
 ## Regelmäßige Zahlungen
 
@@ -66,7 +86,9 @@ einer Versicherung.
 - **Auswerten:** „Haushalt > Summen je Kategorie“ zeigt Einnahmen und Ausgaben eines Jahres oder Monats. Dort, bei den
   Budgets und bei den Zahlungen eines Zählers zählt jeder Teil in seiner Kategorie.
 - Der Umsatz selbst bleibt unverändert, damit Hibiscus ihn beim Abruf wiedererkennt. Die Auswertungen von Hibiscus zeigen ihn
-  deshalb weiter ungeteilt. In der Umsatzliste steht die Aufteilung in der Spalte „Aufgeteilt in“ ganz rechts.
+  nicht geteilt. In der Umsatzliste steht die Aufteilung in der Spalte „Aufgeteilt in“ ganz rechts.
+- Ein aufgeteilter Umsatz ohne eigene Kategorie bekommt in Hibiscus die Kategorie „Splitbuchung“, wie in WISO. Sie ist dort von den
+  Auswertungen ausgenommen, denn es zählen die Kategorien der Teile. Nach dem Aufheben ist die Kategorie wieder weg.
 - Die Spalte erscheint mit der ersten Aufteilung. Hast du die Spalten der Umsatzliste umgestellt, musst du das einmal wiederholen.
 - Wird ein Umsatz in Hibiscus gelöscht, ist auch seine Aufteilung weg. Ändert sich sein Betrag, zählt sie erst wieder, wenn die
   Summe stimmt.
@@ -123,6 +145,7 @@ Anfangsstand des neuen mit dem Häkchen „Neuer Zähler“.
   eingerechnet. Ältere Kontostände rechnet das Plugin dann nur aus den Umsätzen.
 - Ändert sich der Stand in WISO, ohne dass die Buchung dazu in der Datei steht, zeigt das Plugin die Buchungen
   um diese Lücke. Erklärt sie den Unterschied zur Bank, kommen die Kontostände davor aus WISO.
+- Liegen Buchungsdatum und Wertstellung mehr als einen Monat auseinander, weist die Prüfung darauf hin. Meist ist es ein Tippfehler.
 - In der QIF-Datei steht nur ein Datum. Es gilt dann für Buchungstag und Wertstellung.
 
 ## Zählerstände aus WISO Mein Geld übernehmen

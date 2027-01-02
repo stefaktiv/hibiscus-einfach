@@ -205,6 +205,10 @@ public class WisoTest
     ganz.geteilt = true;
     w = new WisoAbgleich(l, List.of(b("2020-01-01", 80, "Anfang", 80), ganz), d("2026-01-01"), null);
     gleich("schon aufgeteilt", 2L, w.anzahl(Status.DA));
+    // Tippfehler im Buchungsdatum
+    l = Qif.lesen("!Type:Bank\n" + q("30.12.2024", "1,00", "X") + "\n" + q("31.12.2024", "2,00", "Y"));
+    for (Qif.Satz x : l) x.valuta = d(x.cent == 100 ? "2023-12-30" : "2025-01-02");
+    gleich("Daten weit auseinander", "[100]", new WisoAbgleich(l, List.of(), d("2026-01-01"), null).weitAuseinander().stream().map(x -> x.cent).toList().toString());
     liste();
     // Tempo
     StringBuilder sb = new StringBuilder("!Type:Bank\n");

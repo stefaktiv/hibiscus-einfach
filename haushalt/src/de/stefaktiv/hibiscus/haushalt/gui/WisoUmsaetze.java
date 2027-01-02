@@ -12,6 +12,7 @@ import java.util.Map;
 
 import de.stefaktiv.hibiscus.haushalt.daten.Buchung;
 import de.stefaktiv.hibiscus.haushalt.daten.Datenbank;
+import de.stefaktiv.hibiscus.haushalt.daten.Splitkategorie;
 import de.stefaktiv.hibiscus.haushalt.daten.WisoUebernahme;
 import de.stefaktiv.hibiscus.haushalt.rechnung.Csv;
 import de.stefaktiv.hibiscus.haushalt.rechnung.Pfade;
@@ -257,6 +258,17 @@ public class WisoUmsaetze extends AbstractView
     if (a.anzahl(Status.ZUVIEL) > 0)
       g.addText("Nur in WISO stehen Buchungen, die es nach dem Kontostand der Bank dort nicht gab: " + a.anzahl(Status.ZUVIEL)
           + ". Sie werden nicht eingefügt. Unter „Anzeigen“ kannst du sie ansehen.", true, Color.ERROR);
+    List<Qif.Satz> weit = a.weitAuseinander();
+    if (!weit.isEmpty())
+    {
+      List<String> x = new ArrayList<>();
+      for (Qif.Satz q : weit.subList(Math.max(0, weit.size() - 5), weit.size()))
+        x.add((q.zeile > 0 ? "Zeile " + q.zeile + ": " : "") + "Buchung " + q.datum.format(Hilfe.DATUM) + ", Wertstellung " + q.valuta.format(Hilfe.DATUM) + ", "
+            + Hilfe.euro(q.cent / 100.0));
+      g.addText("Bei " + weit.size() + (weit.size() == 1 ? " Buchung" : " Buchungen") + " liegen Buchungsdatum und Wertstellung mehr als einen Monat "
+          + "auseinander. Bitte in WISO nachsehen, ob das stimmt. " + (weit.size() > 5 ? "Die letzten fünf: " : "") + String.join("; ", x) + ".", true,
+          Color.ERROR);
+    }
     for (int i = 0; i < Math.min(3, a.brueche.size()); ++i)
       g.addText(bruch(a.brueche.get(i)), true, geklaert(a.brueche.get(i)) ? null : Color.ERROR);
     if (a.brueche.size() > 3)
@@ -593,6 +605,7 @@ public class WisoUmsaetze extends AbstractView
         try
         {
           text = WisoUebernahme.ausfuehren(s.konto, s.abgleich, m);
+          Splitkategorie.abgleichen();
         }
         catch (ApplicationException e)
         {
