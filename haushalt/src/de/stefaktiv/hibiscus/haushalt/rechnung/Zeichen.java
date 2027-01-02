@@ -22,6 +22,14 @@ public final class Zeichen
     return b.length() == s.length() ? s : b.toString().replaceAll(" {2,}", " ");
   }
 
+  /** Loest HTML-Schreibweisen wie &amp;amp; auf, die manche Haendler im Namen haben. */
+  public static String klartext(String s)
+  {
+    if (s == null || s.indexOf('&') < 0)
+      return s;
+    return s.replaceAll("(?i)&quot;", "\"").replaceAll("&#0?39;|(?i)&apos;", "'").replaceAll("(?i)&lt;", "<").replaceAll("(?i)&gt;", ">").replaceAll("(?i)&amp;", "&");
+  }
+
   /** @param ziel Zeichensatz der Datenbank oder null, wenn sie alles ausser Emojis speichern kann. */
   public static String sauber(String s, Charset ziel)
   {

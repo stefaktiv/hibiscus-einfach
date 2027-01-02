@@ -12,6 +12,7 @@ import de.stefaktiv.hibiscus.haushalt.Automatik;
 import de.stefaktiv.hibiscus.haushalt.daten.Buchung;
 import de.stefaktiv.hibiscus.haushalt.daten.Datenbank;
 import de.stefaktiv.hibiscus.haushalt.daten.Verknuepfungen;
+import de.stefaktiv.hibiscus.haushalt.paypal.Zugang;
 import de.stefaktiv.hibiscus.haushalt.rechnung.Verbund;
 import de.stefaktiv.hibiscus.haushalt.rechnung.Verbund.Paar;
 import de.willuhn.jameica.gui.AbstractView;
@@ -25,6 +26,9 @@ import de.willuhn.jameica.gui.parts.Column;
 import de.willuhn.jameica.gui.parts.ContextMenu;
 import de.willuhn.jameica.gui.parts.TablePart;
 import de.willuhn.jameica.gui.util.LabelGroup;
+import de.willuhn.jameica.hbci.gui.filter.KontoFilter;
+import de.willuhn.jameica.hbci.rmi.Konto;
+import de.willuhn.jameica.hbci.server.KontoUtil;
 import de.willuhn.util.ApplicationException;
 
 /** Zahlungen ueber PayPal und die passenden Abbuchungen vom Girokonto. */
@@ -33,6 +37,7 @@ public class Verknuepfen extends AbstractView
   private static final String NEU = "Vorschläge";
   private static final String OFFEN = "Abbuchungen ohne passende Zahlung";
   private static final String FERTIG = "Verknüpft";
+  private static final String ALLE = "Alle Konten";
 
   /** Zeile der Tabelle. */
   public static class Zeile
@@ -73,6 +78,11 @@ public class Verknuepfen extends AbstractView
       return paar == null ? "" : paar.zahlungen.stream().map(x -> x.name + ": " + x.zweck.replaceAll("\\s+", " ")).collect(Collectors.joining("; "));
     }
 
+    public String getArt()
+    {
+      return paar == null ? "" : Hilfe.leer(paar.zahlungen.get(0).art);
+    }
+
     public String getEinzahlung()
     {
       return paar == null ? "" : paar.einzahlung == null ? "nein" : "ja";
@@ -102,11 +112,46 @@ public class Verknuepfen extends AbstractView
     g.addText("Was du mit PayPal bezahlst, steht im PayPal-Konto und noch einmal als Abbuchung auf dem Girokonto. Verknüpft zählt beides nur einmal: "
         + "mit der Kategorie der Abbuchung oder, wenn sie keine hat, mit der Kategorie der PayPal-Zahlung. Die andere Seite bekommt in Hibiscus die Kategorie „"
         + Verknuepfungen.NAME + "“. Eine Kategorie, die schon da ist, bleibt.", true);
-    g.addText("Vorschläge: " + v.paare.size() + ", davon mit passendem Händler: " + sicher + ". Abbuchungen ohne passende Zahlung: " + v.offen.size()
+    g.addText("Vorschläge: " + v.paare.size() + ", davon sicher: " + sicher + ". Abbuchungen ohne passende Zahlung: " + v.offen.size()
         + ". Schon verknüpft: " + fertig.size() + ".", true);
     CheckboxInput auto = new CheckboxInput(Verknuepfungen.automatisch());
     auto.addListener(e -> Verknuepfungen.automatisch(Boolean.TRUE.equals(auto.getValue())));
-    g.addCheckbox(auto, "Nach jedem Abruf automatisch verknüpfen, wenn auch der Händler passt");
+    g.addCheckbox(auto, "Nach jedem Abruf automatisch verknüpfen, was sicher ist");
+    List<Object> konten = new ArrayList<>();
+    konten.add(ALLE);
+    Object gewaehlt = ALLE;
+    for (Konto k : KontoUtil.getKonten(KontoFilter.ALL))
+    {
+      if (Zugang.zustaendig(k))
+        continue;
+      konten.add(k);
+      if (Integer.valueOf(k.getID()).equals(Verknuepfungen.abbuchungskonto()))
+        gewaehlt = k;
+    }
+    SelectInput konto = new SelectInput(konten, gewaehlt)
+    {
+      @Override
+      protected String format(Object o)
+      {
+        try
+        {
+          return o instanceof Konto ? Startseite.name((Konto) o) + " (" + ((Konto) o).getKontonummer() + ")" : ALLE;
+        }
+        catch (Exception e)
+        {
+          return "";
+        }
+      }
+    };
+    Object vorher = gewaehlt;
+    konto.addListener(e -> WisoAnsicht.starten(y -> Hilfe.ausfuehren(() -> {
+      Object o = konto.getValue();
+      if (o == null || o == vorher)
+        return;
+      Verknuepfungen.abbuchungskonto(o instanceof Konto ? (Konto) o : null);
+      GUI.startView(Verknuepfen.class, zeigen);
+    })));
+    g.addLabelPair("PayPal bucht ab von", konto);
     SelectInput wahl = new SelectInput(List.of(NEU, OFFEN, FERTIG), zeigen);
     wahl.addListener(e -> {
       if (wahl.getValue() != null && !wahl.getValue().equals(zeigen))
@@ -117,7 +162,7 @@ public class Verknuepfen extends AbstractView
     List<Zeile> zeilen = new ArrayList<>();
     if (zeigen.equals(NEU))
       for (Paar x : v.paare)
-        zeilen.add(new Zeile(x, x.abbuchung, x.sicher ? "Händler, Betrag und Datum passen" : "nur Betrag und Datum passen, bitte ansehen"));
+        zeilen.add(new Zeile(x, x.abbuchung, x.grund));
     else if (zeigen.equals(OFFEN))
       for (Buchung b : v.offen)
         zeilen.add(new Zeile(null, b, "keine oder mehrere Zahlungen möglich"));
@@ -132,6 +177,7 @@ public class Verknuepfen extends AbstractView
     t.addColumn("Hinweis", "hinweis");
     t.addColumn("Gezahlt", "gezahlt", new DateFormatter());
     t.addColumn("Zahlung bei PayPal", "zahlung");
+    t.addColumn("Art bei PayPal", "art");
     t.addColumn("Text der Abbuchung", "abbuchung");
     t.addColumn("Einzahlung bei PayPal", "einzahlung");
     t.setMulti(true);
@@ -151,7 +197,7 @@ public class Verknuepfen extends AbstractView
     {
       b.addButton("Markierte verknüpfen", x -> Hilfe.ausfuehren(() -> speichern(paare(t.getSelection()), zeigen)), null, false, "list-add.png");
       if (sicher > 0)
-        b.addButton("Alle mit passendem Händler verknüpfen (" + sicher + ")",
+        b.addButton("Alle sicheren verknüpfen (" + sicher + ")",
             x -> Hilfe.ausfuehren(() -> speichern(v.paare.stream().filter(y -> y.sicher).collect(Collectors.toList()), zeigen)), null, true, "document-save.png");
     }
     b.paint(getParent());

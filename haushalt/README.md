@@ -1,4 +1,4 @@
-# Hibiscus Haushalt 0.10.0
+# Hibiscus Haushalt 0.11.0
 
 Plugin für Jameica/Hibiscus mit vier Teilen: regelmäßige Zahlungen, Budgets, aufgeteilte Umsätze (Splitbuchungen)
 und Zählerstände (Strom, Einspeisung, Wasser, Gas und andere). Auf Wunsch zeigt es alles in einer Ansicht, die wie WISO Mein
@@ -129,7 +129,12 @@ Was du mit PayPal bezahlst, steht im PayPal-Konto und noch einmal als Abbuchung 
 verknüpfen“ findet zusammengehörige Buchungen und lässt sie in den Auswertungen des Plugins nur einmal zählen.
 
 - **Erkennung:** Gleicher Betrag, Abbuchung höchstens zehn Tage nach der Zahlung, und der Händler steht im Text der Abbuchung. Passen
-  nur Betrag und Datum, fragt das Plugin nach. Eine gemeinsame Nummer liefern Bank und PayPal nicht.
+  nur Betrag und Datum, fragt das Plugin nach. Eine gemeinsame Nummer liefern Bank und PayPal nicht. Unterschiede wie „Ö“, „Oe“ und
+  „O“ oder „&“ und „+“ stören nicht.
+- **Geld an Freunde:** Nennt die Abbuchung keinen Händler, reicht ein eindeutiger Betrag. Gibt es mehrere gleich hohe Zahlungen, schlägt
+  das Plugin sie der Reihe nach vor, und du entscheidest. PayPal kennzeichnet private Zahlungen in der Schnittstelle nicht verlässlich.
+- **Abbuchungskonto:** Unter „PayPal bucht ab von“ legst du das Girokonto fest. Andere Konten bleiben dann außen vor.
+- **Nur einmal:** Jede Buchung gehört zu höchstens einer Verknüpfung. Verknüpfte schlägt das Plugin nicht noch einmal vor.
 - **Was zählt:** die Abbuchung mit ihrer Kategorie. Hat nur die PayPal-Zahlung eine Kategorie, zählt diese. Die andere Seite und
   die Einzahlung bei PayPal bekommen die Kategorie „Verknüpfte Zahlung“, die Hibiscus nicht auswertet.
 - Haben beide Seiten schon eine Kategorie, bleiben beide. In den Auswertungen von Hibiscus selbst zählt die Zahlung dann weiter doppelt.

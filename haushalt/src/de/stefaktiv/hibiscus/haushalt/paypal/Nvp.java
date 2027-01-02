@@ -14,6 +14,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
+import de.stefaktiv.hibiscus.haushalt.rechnung.Zeichen;
 import de.willuhn.util.ApplicationException;
 
 /** Anfragen und Antworten der PayPal-Schnittstelle "NVP", ohne Netzwerk. */
@@ -120,7 +121,7 @@ public final class Nvp
         throw new ApplicationException("PayPal liefert ein unbekanntes Datum: " + m.get("L_TIMESTAMP" + i));
       }
       z.typ = m.getOrDefault("L_TYPE" + i, "").trim();
-      z.name = m.getOrDefault("L_NAME" + i, "").trim();
+      z.name = Zeichen.klartext(m.getOrDefault("L_NAME" + i, "")).trim();
       z.email = m.getOrDefault("L_EMAIL" + i, "").trim();
       z.id = m.getOrDefault("L_TRANSACTIONID" + i, "").trim();
       z.status = m.getOrDefault("L_STATUS" + i, "").trim();
@@ -154,8 +155,9 @@ public final class Nvp
     return l;
   }
 
-  private static void dazu(List<String> l, String s, String davor)
+  private static void dazu(List<String> l, String text, String davor)
   {
+    String s = Zeichen.klartext(text);
     if (s != null && !s.isBlank() && !l.contains(davor + s.trim()))
       l.add(davor + s.trim());
   }

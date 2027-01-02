@@ -22,7 +22,7 @@ public final class Verbund
 {
   /** So lange kann die Abbuchung nach der Zahlung kommen. */
   private static final int TAGE = 10;
-  private static final Pattern HAENDLER = Pattern.compile("(?is)Ihr\\s+Einkauf\\s+bei\\s+(.+?)\\s*(?=,|\\b(?:EREF|MREF|CRED|IBAN|BIC|ABWA)\\b|$)");
+  private static final Pattern HAENDLER = Pattern.compile("(?is)Ihr\\s+Einkauf\\s+bei\\s*(.*?)\\s*(?=,|\\b(?:EREF|MREF|CRED|IBAN|BIC|ABWA)\\b|$)");
   private static final Pattern ZURUECK = Pattern.compile("(?is).*(erstatt|refund|r.ckbuch|reversal|r.ckzahl).*");
   private static final Pattern EINZUG = Pattern.compile("(?is).*(.berweisung|transfer|bank|deposit|lastschrift|einzug|einzahlung|general credit).*");
   private static final Set<String> ALLGEMEIN = Set.of("paypal", "shop", "store", "online", "europe", "europa", "germany", "deutschland", "payments",
@@ -37,8 +37,10 @@ public final class Verbund
     public final List<Buchung> zahlungen = new ArrayList<>();
     /** Gutschrift beim Zahlungsdienst oder null. */
     public Buchung einzahlung;
-    /** true, wenn auch der Haendler passt und nicht nur Betrag und Datum. */
+    /** true, wenn es kaum eine andere Moeglichkeit gibt. */
     public boolean sicher;
+    /** Woran die Zahlung erkannt ist. */
+    public String grund = "";
   }
 
   public final List<Paar> paare = new ArrayList<>();
@@ -48,9 +50,10 @@ public final class Verbund
   /**
    * @param alle Umsaetze aller Konten, der aelteste zuerst.
    * @param dienst Konten bei PayPal.
+   * @param giro nur Abbuchungen von diesem Konto oder null fuer alle.
    * @param vergeben schon verknuepft oder vom Benutzer ausgenommen.
    */
-  public Verbund(List<Buchung> alle, Set<Integer> dienst, Set<Integer> vergeben)
+  public Verbund(List<Buchung> alle, Set<Integer> dienst, Integer giro, Set<Integer> vergeben)
   {
     Map<Long, List<Buchung>> zahlungen = new HashMap<>();
     Map<Long, List<Buchung>> einzahlungen = new HashMap<>();
@@ -66,14 +69,14 @@ public final class Verbund
         else if (cent > 0 && einzahlung(b))
           einzahlungen.computeIfAbsent(cent, k -> new ArrayList<>()).add(b);
       }
-      else if (cent < 0 && vonPaypal(b))
+      else if (cent < 0 && (giro == null || giro == b.kontoId) && vonPaypal(b))
         offen.add(b);
     }
     for (Buchung g : new ArrayList<>(offen))
       for (Buchung p : kandidaten(zahlungen, g))
         if (haendler(g, p))
         {
-          dazu(g, p, true, zahlungen);
+          dazu(g, p, true, "Händler, Betrag und Datum passen", zahlungen);
           break;
         }
     // Ohne passenden Namen nur, wenn es auf beiden Seiten keine andere Moeglichkeit gibt
@@ -82,7 +85,17 @@ public final class Verbund
     {
       List<Buchung> l = kandidaten(zahlungen, g);
       if (l.size() == 1 && rest.stream().filter(x -> WisoAbgleich.cent(x.betrag) == WisoAbgleich.cent(g.betrag) && imZeitraum(x, l.get(0))).count() == 1)
-        dazu(g, l.get(0), false, zahlungen);
+      {
+        boolean ohne = ohneHaendler(g);
+        dazu(g, l.get(0), ohne, ohne ? "Betrag eindeutig, Abbuchung ohne Händler" : "nur Betrag und Datum passen, bitte ansehen", zahlungen);
+      }
+    }
+    // Mehrere gleich hohe Zahlungen an Privatpersonen: in der Reihenfolge, in der sie gezahlt wurden
+    for (Buchung g : new ArrayList<>(offen))
+    {
+      List<Buchung> l = ohneHaendler(g) ? kandidaten(zahlungen, g) : List.of();
+      if (!l.isEmpty())
+        dazu(g, l.get(0), false, "mehrere gleich hohe Zahlungen, bitte ansehen", zahlungen);
     }
     paare.sort((a, b) -> a.abbuchung.datum.compareTo(b.abbuchung.datum));
     // Erst die taggenauen Treffer, damit keine Zahlung einer anderen die Einzahlung wegnimmt
@@ -92,12 +105,13 @@ public final class Verbund
           x.einzahlung = suchen(einzahlungen, x, tage);
   }
 
-  private void dazu(Buchung g, Buchung p, boolean sicher, Map<Long, List<Buchung>> zahlungen)
+  private void dazu(Buchung g, Buchung p, boolean sicher, String grund, Map<Long, List<Buchung>> zahlungen)
   {
     Paar x = new Paar();
     x.abbuchung = g;
     x.zahlungen.add(p);
     x.sicher = sicher;
+    x.grund = grund;
     paare.add(x);
     offen.remove(g);
     zahlungen.get(-WisoAbgleich.cent(p.betrag)).remove(p);
@@ -124,17 +138,48 @@ public final class Verbund
     return Partner.eng(b.name).contains("paypal");
   }
 
+  /** Name aus der Abbuchung oder leer, zum Beispiel bei Geld an Freunde. */
+  private static String name(Buchung g)
+  {
+    Matcher m = HAENDLER.matcher(g.zweck);
+    return m.find() ? m.group(1) : "";
+  }
+
+  private static boolean ohneHaendler(Buchung g)
+  {
+    return Partner.kern(name(g)).replace("paypal", "").replace("europe", "").isEmpty();
+  }
+
   private static boolean haendler(Buchung g, Buchung p)
   {
-    String name = Partner.eng(p.name);
-    String zweck = Partner.eng(g.zweck);
-    if (wort(p.name, zweck))
-      return true;
-    Matcher m = HAENDLER.matcher(g.zweck);
-    if (!m.find())
-      return false;
-    String h = Partner.eng(m.group(1));
-    return !h.isEmpty() && (h.equals(name) || wort(m.group(1), name + " " + Partner.eng(p.zweck)));
+    for (String n : schreibweisen(p.name))
+      for (String z : schreibweisen(g.zweck))
+        if (wort(n, Partner.eng(z)))
+          return true;
+    for (String h : schreibweisen(name(g)))
+    {
+      String a = Partner.kern(h);
+      if (a.isEmpty())
+        continue;
+      for (String n : schreibweisen(p.name))
+      {
+        String b = Partner.kern(n);
+        if (a.equals(b) || (Math.min(a.length(), b.length()) >= 4 && (a.startsWith(b) || b.startsWith(a)) && !ALLGEMEIN.contains(a) && !ALLGEMEIN.contains(b)))
+          return true;
+      }
+      for (String z : schreibweisen(p.name + " " + p.zweck))
+        if (wort(h, Partner.eng(z)))
+          return true;
+    }
+    return false;
+  }
+
+  /** Banken machen aus "Ö" je nach Haus "Oe" oder "O", aus "ß" "ss" oder "s". */
+  private static Set<String> schreibweisen(String s)
+  {
+    String k = Zeichen.klartext(s);
+    String ohne = k.replace('ä', 'a').replace('ö', 'o').replace('ü', 'u').replace('Ä', 'A').replace('Ö', 'O').replace('Ü', 'U');
+    return new java.util.LinkedHashSet<>(List.of(k, ohne, k.replace('ß', 's'), ohne.replace('ß', 's')));
   }
 
   /** true, wenn ein aussagekraeftiges Wort des Namens im Text steht. */

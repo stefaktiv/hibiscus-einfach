@@ -54,19 +54,32 @@ public class VerbundTest
         b(4, 2, "2026-03-03", -15, "Buchladen Beispiel GmbH", "Roman, buch@laden.example", "Zahlung"),
         b(5, 1, "2026-03-05", -15, pp, giro("Buchladen"), "Basislastschrift"),
         b(6, 1, "2026-03-06", -15, pp, giro("Gartenmarkt").replace("Gartenmarkt", "Garten markt"), "Basislastschrift")));
-    gleich("gleicher Betrag, Haendler entscheidet", "5=4 6=1+2 offen []", text(new Verbund(l, dienst, Set.of())));
-    gleich("schon vergeben", "6=1+2 offen []", text(new Verbund(l, dienst, Set.of(4, 5))));
+    gleich("gleicher Betrag, Haendler entscheidet", "5=4 6=1+2 offen []", text(new Verbund(l, dienst, null, Set.of())));
+    gleich("schon vergeben", "6=1+2 offen []", text(new Verbund(l, dienst, null, Set.of(4, 5))));
     l.add(b(7, 1, "2026-03-07", -15, "Gartenmarkt Muster", "Kasse", "Karte"));
     l.add(b(8, 1, "2026-03-30", -15, pp, giro("Gartenmarkt"), "Basislastschrift"));
-    gleich("anderer Partner und zu spaet", "5=4 6=1+2 offen [8]", text(new Verbund(l, dienst, Set.of())));
+    gleich("anderer Partner und zu spaet", "5=4 6=1+2 offen [8]", text(new Verbund(l, dienst, null, Set.of())));
     // Der Name hilft nicht weiter
     l = new ArrayList<>(List.of(b(1, 2, "2026-03-02", -9.99, "M. Muster Online Shop", "", "Zahlung"), b(2, 1, "2026-03-04", -9.99, pp, giro("Strickwaren"), "")));
-    gleich("nur Betrag", "2=1? offen []", text(new Verbund(l, dienst, Set.of())));
+    gleich("nur Betrag", "2=1? offen []", text(new Verbund(l, dienst, null, Set.of())));
     l.add(0, b(3, 2, "2026-03-01", -9.99, "Anders", "", "Zahlung"));
-    gleich("nicht eindeutig", "offen [2]", text(new Verbund(l, dienst, Set.of())));
+    gleich("nicht eindeutig", "offen [2]", text(new Verbund(l, dienst, null, Set.of())));
+    // Die Bank schreibt Umlaute und "&" anders
+    String[][] namen = { { "Grüne Öse GmbH", "Grune Ose" }, { "Grüne Öse GmbH", "Gruene Oese" }, { "Maß GmbH", "Mas" }, { "Q&amp;X GmbH", "Q+X" }, { "Q&X", "Q+X GmbH" }, { "Hüt &amp; Co", "Hut + Co" } };
+    for (String[] x : namen)
+      gleich(x[0] + " / " + x[1], "2=1 offen []", text(new Verbund(List.of(b(1, 2, "2026-03-02", -5, x[0], "", ""), b(2, 1, "2026-03-04", -5, pp, giro(x[1]), "")), dienst, null, Set.of())));
+    // Geld an Freunde: die Abbuchung nennt niemanden
+    String ohne = "1000000000001/PP.1234.PP/. , Ihr Einkauf bei EREF: 1000000000001 MREF: ABC";
+    l = new ArrayList<>(List.of(b(1, 2, "2026-03-02", -25, "Erika Beispiel", "", "Zahlung"), b(2, 1, "2026-03-04", -25, pp, ohne, "")));
+    gleich("ohne Haendler", "2=1 offen []", text(new Verbund(l, dienst, null, Set.of())));
+    l.add(1, b(3, 2, "2026-03-03", -25, "Max Muster", "", "Zahlung"));
+    l.add(b(4, 1, "2026-03-05", -25, pp, ohne, ""));
+    l.add(b(5, 3, "2026-03-05", -25, pp, ohne, ""));
+    gleich("mehrere ohne Haendler, nur ein Abbuchungskonto", "2=1? 4=3? offen []", text(new Verbund(l, dienst, 1, Set.of())));
+    gleich("Klartext", "A&B \"C\" 'D'", de.stefaktiv.hibiscus.haushalt.rechnung.Zeichen.klartext("A&amp;B &quot;C&quot; &#39;D&#039;"));
     // Abo: dieselbe Zahlung jeden Monat
     l = List.of(b(1, 2, "2026-01-05", -4, "Musikdienst", "", ""), b(2, 1, "2026-01-08", -4, pp, giro("Musikdienst"), ""), b(3, 2, "2026-02-05", -4, "Musikdienst", "", ""), b(4, 1, "2026-02-09", -4, pp, giro("Musikdienst"), ""));
-    gleich("Abo", "2=1 4=3 offen []", text(new Verbund(l, dienst, Set.of())));
+    gleich("Abo", "2=1 4=3 offen []", text(new Verbund(l, dienst, null, Set.of())));
     // Von Hand, auch eine Abbuchung fuer mehrere Zahlungen
     Paar x = Verbund.vonHand(List.of(b(1, 3, "2026-01-05", -4, "A", "", ""), b(2, 3, "2026-01-06", -6, "B", "", ""), b(3, 1, "2026-02-01", -10, "Karte", "", "")), dienst);
     gleich("Kreditkarte", "3 2", x.abbuchung.id + " " + x.zahlungen.size());

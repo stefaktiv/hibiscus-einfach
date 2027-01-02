@@ -48,6 +48,16 @@ public final class Partner
     return l;
   }
 
+  /** Der Name ohne Rechtsform und Fuellworte, zusammengeschrieben. Auch einzelne Buchstaben zaehlen, zum Beispiel bei "A&B". */
+  static String kern(String name)
+  {
+    StringBuilder b = new StringBuilder();
+    for (String w : norm(name).split(" "))
+      if (!FUELLWORTE.contains(w))
+        b.append(w);
+    return b.toString();
+  }
+
   static String schluessel(String name)
   {
     return String.join(" ", worte(name));

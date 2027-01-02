@@ -13,8 +13,10 @@ import java.util.Set;
 import de.stefaktiv.hibiscus.haushalt.paypal.Zugang;
 import de.stefaktiv.hibiscus.haushalt.rechnung.Verbund;
 import de.stefaktiv.hibiscus.haushalt.rechnung.Verbund.Paar;
+import de.willuhn.jameica.hbci.gui.filter.KontoFilter;
 import de.willuhn.jameica.hbci.rmi.Konto;
 import de.willuhn.jameica.hbci.rmi.UmsatzTyp;
+import de.willuhn.jameica.hbci.server.KontoUtil;
 import de.willuhn.jameica.system.Settings;
 import de.willuhn.logging.Logger;
 
@@ -27,6 +29,7 @@ public final class Verknuepfungen
   public static final String NAME = "Verknüpfte Zahlung";
   private static final Settings EINSTELLUNGEN = new Settings(Verknuepfungen.class);
   private static final String AUTOMATISCH = "automatisch";
+  private static final String ABBUCHUNGSKONTO = "abbuchungskonto";
   /** Beim Abruf reicht ein Blick auf die letzten Wochen. */
   private static final int TAGE = 90;
 
@@ -81,7 +84,24 @@ public final class Verknuepfungen
   public static Verbund suchen(LocalDate ab) throws Exception
   {
     Set<Integer> dienste = dienste();
-    return new Verbund(dienste.isEmpty() ? List.of() : Datenbank.buchungen(ab), dienste, Datenbank.verbundIds());
+    return new Verbund(dienste.isEmpty() ? List.of() : Datenbank.buchungen(ab), dienste, abbuchungskonto(), Datenbank.verbundIds());
+  }
+
+  /** ID des Kontos, von dem PayPal abbucht, oder null fuer alle Konten. */
+  public static Integer abbuchungskonto() throws Exception
+  {
+    String id = EINSTELLUNGEN.getString(ABBUCHUNGSKONTO, null);
+    if (id != null)
+      for (Konto k : KontoUtil.getKonten(KontoFilter.ALL))
+        if (k.getID().equals(id))
+          return Integer.valueOf(id);
+    return null;
+  }
+
+  /** @param k Konto oder null fuer alle. */
+  public static void abbuchungskonto(Konto k) throws Exception
+  {
+    EINSTELLUNGEN.setAttribute(ABBUCHUNGSKONTO, k == null ? null : k.getID());
   }
 
   public static boolean automatisch()
@@ -94,7 +114,7 @@ public final class Verknuepfungen
     EINSTELLUNGEN.setAttribute(AUTOMATISCH, b);
   }
 
-  /** Nach einem Abruf: verknuepft, wo auch der Haendler passt. @return Anzahl. */
+  /** Nach einem Abruf: verknuepft, wo es sicher ist. @return Anzahl. */
   public static int nachAbruf() throws Exception
   {
     if (!automatisch())

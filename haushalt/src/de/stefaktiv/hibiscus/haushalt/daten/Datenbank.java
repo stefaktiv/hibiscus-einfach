@@ -713,7 +713,7 @@ public final class Datenbank
   public static Map<Integer, Paar> verbund() throws ApplicationException
   {
     Map<Integer, Paar> m = new HashMap<>();
-    liste("SELECT v.gruppe,v.rolle,u.id,u.konto_id,u.datum,u.betrag,u.empfaenger_name,u.zweck,u.zweck2,u.zweck3,u.umsatztyp_id FROM haushalt_verbund v"
+    liste("SELECT v.gruppe,v.rolle,u.id,u.konto_id,u.datum,u.betrag,u.empfaenger_name,u.zweck,u.zweck2,u.zweck3,u.umsatztyp_id,u.art FROM haushalt_verbund v"
         + " JOIN umsatz u ON u.id=v.umsatz_id WHERE v.gruppe>0 ORDER BY u.datum,u.id", rs -> {
           Buchung b = new Buchung();
           b.id = rs.getInt(3);
@@ -723,6 +723,7 @@ public final class Datenbank
           b.name = leer(rs.getString(7));
           b.zweck = (leer(rs.getString(8)) + " " + leer(rs.getString(9)) + " " + leer(rs.getString(10))).replaceAll("\\s+", " ").trim();
           b.kategorieId = rs.getString(11);
+          b.art = rs.getString(12);
           Paar x = m.computeIfAbsent(rs.getInt(1), k -> new Paar());
           if (rs.getInt(2) == ABBUCHUNG)
             x.abbuchung = b;
